@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mastering Suite — Refined Audio Indicators</title>
+  <style>
+    /* =====================================================================
+       DESIGN TOKENS & THEMES (Light #F7FAFF / Dark #0F172A)
+       ===================================================================== */
+    :root {
+      --bg-page: #0F172A;
+      --bg-surface: #1E293B;
+      --bg-surface-hover: #243247;
+      --bg-toolbar: rgba(15, 23, 42, 0.85);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --text-muted: #64748B;
+      --accent: #38BDF8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+      --accent-2: #818CF8;
+      --success: #10B981;
+      --warning: #F59E0B;
+      --danger: #F43F5E;
+      --orig-stroke: #64748B;
+      --orig-fill: rgba(148, 163, 184, 0.12);
+      --grid-line: rgba(148, 163, 184, 0.12);
+      --shadow-card: 0 10px 30px -12px rgba(2, 6, 23, 0.55);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    html[data-theme="light"] {
+      --bg-page: #F7FAFF;
+      --bg-surface: #FFFFFF;
+      --bg-surface-hover: #F1F5F9;
+      --bg-toolbar: rgba(247, 250, 255, 0.88);
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #94A3B8;
+      --accent: #0284C7;
+      --accent-glow: rgba(2, 132, 199, 0.18);
+      --accent-2: #6366F1;
+      --success: #059669;
+      --warning: #D97706;
+      --danger: #E11D48;
+      --orig-stroke: #94A3B8;
+      --orig-fill: rgba(100, 116, 139, 0.10);
+      --grid-line: rgba(15, 23, 42, 0.08);
+      --shadow-card: 0 12px 32px -14px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      min-height: 100vh;
+      transition: background-color 0.25s ease, color 0.25s ease;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle technical background grid */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at 50% 0%, black 40%, transparent 90%);
+      opacity: 0.45;
+      z-index: 0;
+    }
+
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 16px 20px 48px;
+    }
+
+    /* =====================================================================
+       TOP CONTROL TOOLBAR
+       ===================================================================== */
+    .toolbar {
+      position: sticky;
+      top: 12px;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      margin-bottom: 24px;
+      background: var(--bg-toolbar);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    .brand h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+    }
+
+    .controls-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: rgba(148, 163, 184, 0.10);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .seg-btn.active {
+      background: var(--bg-surface);
+      color: var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-surface-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent);
+      filter: brightness(1.08);
+    }
+
+    .btn-icon {
+      padding: 7px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .status-dot.paused {
+      background: var(--warning);
+      box-shadow: none;
+    }
+
+    /* Hidden file input */
+    #mp3-input {
+      display: none;
+    }
+
+    /* =====================================================================
+       GRID & FLOATING INDICATOR CARDS
+       ===================================================================== */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 18px;
+    }
+
+    @media (max-width: 480px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.25s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .card-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .card-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .metric-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      padding: 4px 8px;
+      border-radius: 7px;
+      white-space: nowrap;
+    }
+
+    .code-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .code-btn:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .viz-wrap {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: rgba(15, 23, 42, 0.03);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      position: relative;
+    }
+
+    html[data-theme="dark"] .viz-wrap {
+      background: rgba(2, 6, 23, 0.35);
+    }
+
+    .viz-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .swatch-orig {
+      width: 12px;
+      height: 2px;
+      border-top: 2px dashed var(--orig-stroke);
+    }
+
+    .swatch-new {
+      width: 12px;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    /* =====================================================================
+       MODAL FOR COPYING SVG / JS CODE
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 780px;
+      max-height: 86vh;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-header h2 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .modal-body {
+      padding: 16px;
+      overflow: auto;
+      background: #0B1120;
+    }
+
+    .modal-body pre {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: #E2E8F0;
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border: 1px solid var(--accent);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 200;
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Layer visibility driven by A/B mode */
+    body[data-ab="original"] .layer-new { opacity: 0.14; filter: grayscale(0.8); }
+    body[data-ab="original"] .layer-orig { opacity: 1; }
+    body[data-ab="new"] .layer-orig { opacity: 0.08; }
+    body[data-ab="new"] .layer-new { opacity: 1; }
+    body[data-ab="overlay"] .layer-orig { opacity: 0.85; }
+    body[data-ab="overlay"] .layer-new { opacity: 1; }
+
+    .layer-orig, .layer-new {
+      transition: opacity 0.25s ease, filter 0.25s ease;
+    }
+
+
+    /* =====================================================================
+       VISUAL POLISH — refined instrument panels and live meter styling
+       ===================================================================== */
+    .app-shell { max-width: 1540px; padding: 20px 24px 56px; }
+    .toolbar { border-color: rgba(125, 160, 205, .22); box-shadow: 0 16px 42px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.035); }
+    .brand-icon { position: relative; overflow: hidden; }
+    .brand-icon::after { content: ""; position: absolute; inset: -35%; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.35), transparent 62%); transform: translateX(-65%); animation: brandSweep 5s ease-in-out infinite; }
+    @keyframes brandSweep { 0%,65% { transform: translateX(-65%); } 100% { transform: translateX(65%); } }
+    .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 20px; }
+    .card {
+      --module-accent: #38BDF8;
+      position: relative; isolation: isolate; overflow: hidden;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--bg-surface) 94%, var(--module-accent) 6%), var(--bg-surface) 62%);
+      border-color: color-mix(in srgb, var(--module-accent) 24%, var(--border));
+      box-shadow: 0 12px 34px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    .card::before { content: ""; position: absolute; z-index: -1; width: 190px; height: 190px; right: -90px; top: -105px; border-radius: 50%; background: var(--module-accent); opacity: .10; filter: blur(42px); pointer-events: none; }
+    .card::after { content: ""; position: absolute; top: 0; left: 16px; right: 16px; height: 2px; border-radius: 0 0 4px 4px; background: linear-gradient(90deg, transparent, var(--module-accent), transparent); opacity: .8; }
+    .card:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--module-accent) 55%, var(--border)); box-shadow: 0 18px 42px rgba(0,0,0,.28), 0 0 24px color-mix(in srgb, var(--module-accent) 9%, transparent); }
+    .card[data-module="eq"] { --module-accent:#38BDF8; }
+    .card[data-module="comp"] { --module-accent:#A78BFA; }
+    .card[data-module="limiter"] { --module-accent:#FB7185; }
+    .card[data-module="stereo"] { --module-accent:#34D399; }
+    .card[data-module="sat"] { --module-accent:#F59E0B; }
+    .card[data-module="exciter"] { --module-accent:#22D3EE; }
+    .card[data-module="mb"] { --module-accent:#818CF8; }
+    .card[data-module="reverb"] { --module-accent:#C084FC; }
+    .card[data-module="dyneq"] { --module-accent:#F472B6; }
+    .card[data-module="lufs"] { --module-accent:#A3E635; }
+    .card-badge { background: color-mix(in srgb, var(--module-accent) 16%, transparent); color: var(--module-accent); border: 1px solid color-mix(in srgb, var(--module-accent) 28%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--module-accent) 12%, transparent); }
+    .metric-pill { color: var(--module-accent); background: color-mix(in srgb, var(--module-accent) 10%, transparent); border-color: color-mix(in srgb, var(--module-accent) 28%, transparent); box-shadow: inset 0 1px 0 rgba(255,255,255,.035); }
+    .viz-wrap { background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--module-accent) 9%, transparent), transparent 66%), rgba(3,8,20,.48); border-color: color-mix(in srgb, var(--module-accent) 18%, var(--border)); box-shadow: inset 0 1px 12px rgba(0,0,0,.16); }
+    .viz-wrap svg { filter: drop-shadow(0 1px 2px rgba(0,0,0,.14)); }
+    .card-footer { padding-top: 2px; }
+    .swatch-new { background: var(--module-accent, var(--accent)); box-shadow: 0 0 8px color-mix(in srgb, var(--module-accent, var(--accent)) 45%, transparent); }
+    .status-pill { backdrop-filter: blur(8px); }
+
+    /* Light theme refinements: keep every surface readable in light mode. */
+    html[data-theme="light"] .toolbar {
+      border-color: rgba(15, 23, 42, .10);
+      box-shadow: 0 12px 30px rgba(15, 23, 42, .08), inset 0 1px 0 rgba(255,255,255,.9);
+    }
+    html[data-theme="light"] .card {
+      box-shadow: 0 10px 28px rgba(15, 23, 42, .075), inset 0 1px 0 rgba(255,255,255,.95);
+    }
+    html[data-theme="light"] .card:hover {
+      box-shadow: 0 16px 34px rgba(15, 23, 42, .12), 0 0 18px color-mix(in srgb, var(--module-accent) 10%, transparent);
+    }
+    html[data-theme="light"] .viz-wrap {
+      background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--module-accent) 7%, transparent), transparent 68%), #F8FAFC;
+      border-color: color-mix(in srgb, var(--module-accent) 18%, #CBD5E1);
+      box-shadow: inset 0 1px 5px rgba(15, 23, 42, .035);
+    }
+    html[data-theme="light"] .modal-backdrop { background: rgba(15, 23, 42, .38); }
+    html[data-theme="light"] .modal { box-shadow: 0 24px 60px rgba(15, 23, 42, .22); }
+    html[data-theme="light"] .modal-body { background: #F1F5F9; }
+    html[data-theme="light"] .modal-body pre { color: #1E293B; }
+    html[data-theme="light"] .toast { box-shadow: 0 10px 28px rgba(15, 23, 42, .14); }
+
+    .btn:focus-visible, .seg-btn:focus-visible, .code-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @media (max-width: 640px) { .app-shell { padding: 10px 10px 32px; } .toolbar { position: relative; top: 0; } .grid { grid-template-columns: 1fr; gap: 14px; } .card { padding: 13px; } }
+
+  </style>
+</head>
+<body data-ab="overlay">
+  <div class="app-shell">
+    <!-- ===================================================================
+         TOP CONTROL PANEL
+         =================================================================== -->
+    <header class="toolbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M4 18V10M9 18V6M14 18V12M19 18V8" />
+          </svg>
+        </div>
+        <div>
+          <h1>Mastering SVG Suite</h1>
+          <span>10 Live Indicators · API: MasteringIndicators.update()</span>
+        </div>
+      </div>
+
+      <div class="controls-group">
+        <!-- Play / Pause -->
+        <button id="btn-play" class="btn btn-primary" title="Запуск / Пауза анимации">
+          <svg id="icon-play-state" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16" rx="1" />
+            <rect x="14" y="4" width="4" height="16" rx="1" />
+          </svg>
+          <span id="label-play-state">Pause</span>
+        </button>
+
+        <!-- A/B Comparison Mode -->
+        <div class="segmented" role="group" aria-label="A/B comparison mode">
+          <button class="seg-btn" data-ab="original">Original MP3</button>
+          <button class="seg-btn" data-ab="new">Processed (New)</button>
+          <button class="seg-btn active" data-ab="overlay">Overlay A/B</button>
+        </div>
+
+        <!-- Upload Local MP3 -->
+        <input id="mp3-input" type="file" accept="audio/*" />
+        <button id="btn-upload" class="btn" title="Загрузить локальный MP3 для реального анализа Web Audio API">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <span id="upload-label">Загрузить MP3</span>
+        </button>
+
+        <!-- Source Status -->
+        <div class="status-pill">
+          <span id="status-dot" class="status-dot"></span>
+          <span id="status-text">Procedural Sim</span>
+        </div>
+
+        <!-- Theme Toggle -->
+        <button id="btn-theme" class="btn btn-icon" title="Переключить тему (Светлая / Темная)">
+          <svg id="icon-theme" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5" />
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ===================================================================
+         10 INDICATORS GRID
+         =================================================================== -->
+    <main class="grid" id="indicators-grid">
+      <!-- 1. EQ -->
+      <article class="card" data-module="eq">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">01</div>
+            <div>
+              <div class="card-title">EQ (Эквалайзер)</div>
+              <div class="card-subtitle">Parametric Curve · Low / Mid / High</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-eq">+2.1 dB</span>
+            <button class="code-btn" data-copy="eq" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-eq" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.38"/>
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/>
+              </linearGradient>
+            </defs>
+            <!-- Grid -->
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <line x1="20" y1="50" x2="340" y2="50"/><line x1="20" y1="100" x2="340" y2="100" stroke-dasharray="3 3"/>
+              <line x1="20" y1="150" x2="340" y2="150"/><line x1="90" y1="20" x2="90" y2="180"/>
+              <line x1="180" y1="20" x2="180" y2="180"/><line x1="270" y1="20" x2="270" y2="180"/>
+            </g>
+            <!-- Original MP3 curve -->
+            <path id="eq-orig" class="layer-orig" fill="none" stroke="var(--orig-stroke)" stroke-width="2" stroke-dasharray="5 4" d="M20 100 L340 100"/>
+            <!-- Processed curve + fill -->
+            <g class="layer-new">
+              <path id="eq-area" fill="url(#eqFill)" d=""/>
+              <path id="eq-new" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" d=""/>
+              <circle id="eq-pt-low" cx="85" cy="100" r="5" fill="var(--bg-surface)" stroke="var(--accent)" stroke-width="2.2"/>
+              <circle id="eq-pt-mid" cx="180" cy="100" r="5" fill="var(--bg-surface)" stroke="var(--accent-2)" stroke-width="2.2"/>
+              <circle id="eq-pt-high" cx="285" cy="100" r="5" fill="var(--bg-surface)" stroke="var(--success)" stroke-width="2.2"/>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="65" y="190">60Hz</text><text x="165" y="190">1kHz</text><text x="270" y="190">12kHz</text>
+              <text x="22" y="45">+6</text><text x="22" y="96">0 dB</text><text x="22" y="146">-6</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Orig MP3</span><span class="legend-item"><span class="swatch-new"></span>New EQ</span></div>
+          <span id="sub-eq">L:+1.8 M:-0.6 H:+2.4</span>
+        </div>
+      </article>
+
+      <!-- 2. Compressor -->
+      <article class="card" data-module="comp">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">02</div>
+            <div>
+              <div class="card-title">Compressor (Компрессор)</div>
+              <div class="card-subtitle">Transfer Curve & Gain Reduction</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-comp">-2.8 dB GR</span>
+            <button class="code-btn" data-copy="comp" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-comp" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <rect x="28" y="20" width="160" height="150" rx="6" fill="none"/>
+              <line x1="28" y1="170" x2="188" y2="20" stroke-dasharray="4 4"/>
+              <line x1="28" y1="95" x2="188" y2="95"/><line x1="108" y1="20" x2="108" y2="170"/>
+            </g>
+            <!-- Original linear -->
+            <line class="layer-orig" x1="28" y1="170" x2="188" y2="20" stroke="var(--orig-stroke)" stroke-width="2" stroke-dasharray="5 4"/>
+            <!-- Processed transfer curve -->
+            <g class="layer-new">
+              <path id="comp-curve" d="M28 170 L118 86 Q132 73 188 46" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"/>
+              <circle id="comp-dot" cx="108" cy="95" r="5.5" fill="var(--warning)" stroke="#fff" stroke-width="1.5"/>
+            </g>
+            <!-- GR Meter -->
+            <text x="218" y="34" fill="var(--text-secondary)" font-family="var(--font-mono)" font-size="10">GAIN REDUCTION</text>
+            <rect x="218" y="46" width="114" height="14" rx="7" fill="rgba(148,163,184,0.16)"/>
+            <rect id="comp-gr-bar" class="layer-new" x="332" y="46" width="0" height="14" rx="7" fill="var(--warning)"/>
+            <text x="218" y="96" fill="var(--text-secondary)" font-family="var(--font-mono)" font-size="10">PEAK COMPARE</text>
+            <!-- Orig vs New peak bars -->
+            <rect x="218" y="108" width="114" height="10" rx="5" fill="rgba(148,163,184,0.14)"/>
+            <rect id="comp-orig-bar" class="layer-orig" x="218" y="108" width="70" height="10" rx="5" fill="var(--orig-stroke)"/>
+            <rect x="218" y="128" width="114" height="10" rx="5" fill="rgba(148,163,184,0.14)"/>
+            <rect id="comp-new-bar" class="layer-new" x="218" y="128" width="60" height="10" rx="5" fill="var(--accent)"/>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="28" y="186">Ratio 3.5:1</text><text x="122" y="186">Thr -14dB</text>
+              <text x="218" y="154">Orig</text><text x="280" y="154">New</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Bypass</span><span class="legend-item"><span class="swatch-new"></span>Compressed</span></div>
+          <span id="sub-comp">Atk 12ms · Rel 90ms</span>
+        </div>
+      </article>
+
+      <!-- 3. Limiter -->
+      <article class="card" data-module="limiter">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">03</div>
+            <div>
+              <div class="card-title">Limiter (Лимитер)</div>
+              <div class="card-subtitle">Dual Peak Meter & -1.0 dBTP Ceiling</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-limiter">-1.0 dBTP</span>
+            <button class="code-btn" data-copy="limiter" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-limiter" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="limGrad" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stop-color="var(--success)"/>
+                <stop offset="72%" stop-color="var(--warning)"/>
+                <stop offset="100%" stop-color="var(--danger)"/>
+              </linearGradient>
+            </defs>
+            <!-- Ceiling Line -->
+            <line x1="30" y1="38" x2="330" y2="38" stroke="var(--danger)" stroke-width="1.6" stroke-dasharray="5 3"/>
+            <text x="242" y="31" fill="var(--danger)" font-family="var(--font-mono)" font-size="9.5" font-weight="700">CEILING -1.0 dBTP</text>
+            <!-- Meter backgrounds -->
+            <g fill="rgba(148,163,184,0.14)">
+              <rect x="65" y="24" width="32" height="148" rx="6"/>
+              <rect x="115" y="24" width="32" height="148" rx="6"/>
+              <rect x="200" y="24" width="32" height="148" rx="6"/>
+              <rect x="250" y="24" width="32" height="148" rx="6"/>
+            </g>
+            <!-- Original MP3 peaks -->
+            <g class="layer-orig" fill="var(--orig-stroke)">
+              <rect id="lim-orig-l" x="65" y="90" width="32" height="82" rx="6"/>
+              <rect id="lim-orig-r" x="115" y="95" width="32" height="77" rx="6"/>
+            </g>
+            <!-- Processed Limited peaks -->
+            <g class="layer-new">
+              <rect id="lim-new-l" x="200" y="60" width="32" height="112" rx="6" fill="url(#limGrad)"/>
+              <rect id="lim-new-r" x="250" y="66" width="32" height="106" rx="6" fill="url(#limGrad)"/>
+              <circle id="lim-clip-led" cx="315" cy="38" r="6" fill="var(--danger)" opacity="0.2"/>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9.5" text-anchor="middle">
+              <text x="81" y="188">ORIG L</text><text x="131" y="188">ORIG R</text>
+              <text x="216" y="188">NEW L</text><text x="266" y="188">NEW R</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Orig Peak</span><span class="legend-item"><span class="swatch-new"></span>Limited</span></div>
+          <span id="sub-limiter">GR Flash: -0.0 dB</span>
+        </div>
+      </article>
+
+      <!-- 4. Stereo Imager -->
+      <article class="card" data-module="stereo">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">04</div>
+            <div>
+              <div class="card-title">Stereo Imager (Векторскоп)</div>
+              <div class="card-subtitle">Lissajous Phase Cloud & Correlation</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-stereo">+0.78 Corr</span>
+            <button class="code-btn" data-copy="stereo" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-stereo" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="var(--grid-line)" stroke-width="1" fill="none">
+              <circle cx="180" cy="86" r="62"/>
+              <line x1="180" y1="20" x2="180" y2="152"/>
+              <line x1="110" y1="86" x2="250" y2="86"/>
+              <line x1="136" y1="42" x2="224" y2="130" stroke-dasharray="3 3"/>
+              <line x1="224" y1="42" x2="136" y2="130" stroke-dasharray="3 3"/>
+            </g>
+            <!-- Original narrow cloud -->
+            <ellipse id="stereo-orig" class="layer-orig" cx="180" cy="86" rx="18" ry="44" fill="var(--orig-fill)" stroke="var(--orig-stroke)" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <!-- Processed wide Lissajous -->
+            <g class="layer-new">
+              <path id="stereo-cloud" d="" fill="rgba(56,189,248,0.14)" stroke="var(--accent)" stroke-width="1.8"/>
+            </g>
+            <!-- Correlation bar -->
+            <rect x="60" y="168" width="240" height="8" rx="4" fill="rgba(148,163,184,0.18)"/>
+            <line x1="180" y1="164" x2="180" y2="180" stroke="var(--text-muted)" stroke-width="1.2"/>
+            <rect id="stereo-corr-dot" x="230" y="165" width="10" height="14" rx="4" fill="var(--success)"/>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="42" y="175">-1</text><text x="177" y="191">0</text><text x="306" y="175">+1</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Narrow Orig</span><span class="legend-item"><span class="swatch-new"></span>Widened</span></div>
+          <span id="sub-stereo">Width: 132%</span>
+        </div>
+      </article>
+
+      <!-- 5. Saturation -->
+      <article class="card" data-module="sat">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">05</div>
+            <div>
+              <div class="card-title">Saturation (Сатурация)</div>
+              <div class="card-subtitle">Waveshaper S-Curve & Harmonics</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-sat">THD 1.4%</span>
+            <button class="code-btn" data-copy="sat" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-sat" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <line x1="40" y1="100" x2="320" y2="100"/><line x1="180" y1="20" x2="180" y2="180"/>
+              <rect x="40" y="20" width="280" height="160" rx="8" fill="none"/>
+            </g>
+            <!-- Linear Original -->
+            <line class="layer-orig" x1="60" y1="168" x2="300" y2="32" stroke="var(--orig-stroke)" stroke-width="2" stroke-dasharray="5 4"/>
+            <!-- S-Curve -->
+            <g class="layer-new">
+              <path id="sat-curve" d="M60 164 C135 162, 155 100, 180 100 C205 100, 225 38, 300 36" fill="none" stroke="var(--accent-2)" stroke-width="2.6" stroke-linecap="round"/>
+              <circle id="sat-pulse" cx="180" cy="100" r="10" fill="var(--warning)" opacity="0.22"/>
+              <circle id="sat-dot" cx="180" cy="100" r="5" fill="var(--warning)" stroke="#fff" stroke-width="1.5"/>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="48" y="34">OUT +1</text><text x="275" y="172">IN +1</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Linear</span><span class="legend-item"><span class="swatch-new"></span>Warm Tape</span></div>
+          <span id="sub-sat">Drive: +28% · Even/Odd</span>
+        </div>
+      </article>
+
+      <!-- 6. Exciter -->
+      <article class="card" data-module="exciter">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">06</div>
+            <div>
+              <div class="card-title">Exciter (Эксайтер)</div>
+              <div class="card-subtitle">High-Band Air & Presence Harmonics</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-exciter">+3.2 dB Air</span>
+            <button class="code-btn" data-copy="exciter" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-exciter" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <line x1="20" y1="60" x2="340" y2="60"/><line x1="20" y1="110" x2="340" y2="110"/>
+              <line x1="20" y1="160" x2="340" y2="160"/>
+            </g>
+            <!-- Generated dynamically in JS -->
+            <g id="exciter-orig-bars" class="layer-orig"></g>
+            <g id="exciter-new-bars" class="layer-new"></g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="24" y="186">2kHz</text><text x="155" y="186">8kHz</text><text x="305" y="186">20kHz</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Orig HF</span><span class="legend-item"><span class="swatch-new"></span>Added Air</span></div>
+          <span id="sub-exciter">Harmonics: 4.5kHz+</span>
+        </div>
+      </article>
+
+      <!-- 7. Multiband Compressor -->
+      <article class="card" data-module="mb">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">07</div>
+            <div>
+              <div class="card-title">Multiband Compressor</div>
+              <div class="card-subtitle">4-Band Independent Threshold & GR</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-mb">4 Bands Active</span>
+            <button class="code-btn" data-copy="mb" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-mb" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g fill="rgba(148,163,184,0.12)">
+              <rect x="34" y="24" width="60" height="136" rx="8"/>
+              <rect x="112" y="24" width="60" height="136" rx="8"/>
+              <rect x="190" y="24" width="60" height="136" rx="8"/>
+              <rect x="268" y="24" width="60" height="136" rx="8"/>
+            </g>
+            <!-- Threshold lines -->
+            <g stroke="var(--warning)" stroke-width="1.5" stroke-dasharray="4 3">
+              <line x1="34" y1="68" x2="94" y2="68"/><line x1="112" y1="78" x2="172" y2="78"/>
+              <line x1="190" y1="84" x2="250" y2="84"/><line x1="268" y1="74" x2="328" y2="74"/>
+            </g>
+            <!-- GR Bars (from top down) -->
+            <g class="layer-new" fill="var(--danger)" opacity="0.72">
+              <rect id="mb-gr-0" x="42" y="24" width="44" height="12" rx="4"/>
+              <rect id="mb-gr-1" x="120" y="24" width="44" height="18" rx="4"/>
+              <rect id="mb-gr-2" x="198" y="24" width="44" height="10" rx="4"/>
+              <rect id="mb-gr-3" x="276" y="24" width="44" height="14" rx="4"/>
+            </g>
+            <!-- Band Output Levels -->
+            <g class="layer-new" fill="var(--accent)" opacity="0.88">
+              <rect id="mb-lv-0" x="42" y="88" width="44" height="72" rx="4"/>
+              <rect id="mb-lv-1" x="120" y="92" width="44" height="68" rx="4"/>
+              <rect id="mb-lv-2" x="198" y="84" width="44" height="76" rx="4"/>
+              <rect id="mb-lv-3" x="276" y="96" width="44" height="64" rx="4"/>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9.5" text-anchor="middle">
+              <text x="64" y="182">LOW</text><text x="142" y="182">LOW-MID</text>
+              <text x="220" y="182">HIGH-MID</text><text x="298" y="182">HIGH</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-new"></span>Level</span><span class="legend-item" style="color:var(--danger)">■ GR</span></div>
+          <span id="sub-mb">X-Over: 160 / 1.2k / 5k</span>
+        </div>
+      </article>
+
+      <!-- 8. Reverb -->
+      <article class="card" data-module="reverb">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">08</div>
+            <div>
+              <div class="card-title">Reverb (Ревербератор)</div>
+              <div class="card-subtitle">RT60 Decay Envelope & Pre-Delay</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-reverb">RT60 1.8s</span>
+            <button class="code-btn" data-copy="reverb" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-reverb" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="revGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="var(--accent-2)" stop-opacity="0.55"/>
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/>
+              </linearGradient>
+            </defs>
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <line x1="20" y1="158" x2="340" y2="158"/>
+              <line x1="60" y1="28" x2="60" y2="158" stroke-dasharray="3 3"/>
+            </g>
+            <!-- Dry Impulse (Orig) -->
+            <line class="layer-orig" x1="36" y1="158" x2="36" y2="48" stroke="var(--orig-stroke)" stroke-width="3" stroke-linecap="round"/>
+            <!-- Tail Envelope -->
+            <g class="layer-new">
+              <path id="rev-tail" fill="url(#revGrad)" stroke="var(--accent-2)" stroke-width="2" d=""/>
+              <g id="rev-reflections" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"></g>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="26" y="176">Dry</text><text x="58" y="176">Pre-delay 24ms</text><text x="295" y="176">RT60 1.8s</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Dry</span><span class="legend-item"><span class="swatch-new"></span>Wet Tail</span></div>
+          <span id="sub-reverb">Mix: 14% Wet</span>
+        </div>
+      </article>
+
+      <!-- 9. Dynamic EQ -->
+      <article class="card" data-module="dyneq">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">09</div>
+            <div>
+              <div class="card-title">Dynamic EQ</div>
+              <div class="card-subtitle">Breathing Nodes · Resonance Taming</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-dyneq">-1.9 dB Dyn</span>
+            <button class="code-btn" data-copy="dyneq" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-dyneq" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="var(--grid-line)" stroke-width="1">
+              <line x1="20" y1="60" x2="340" y2="60"/><line x1="20" y1="100" x2="340" y2="100" stroke-dasharray="3 3"/>
+              <line x1="20" y1="140" x2="340" y2="140"/>
+            </g>
+            <!-- Static base line (Orig) -->
+            <line class="layer-orig" x1="20" y1="100" x2="340" y2="100" stroke="var(--orig-stroke)" stroke-width="2" stroke-dasharray="5 4"/>
+            <!-- Breathing curve -->
+            <g class="layer-new">
+              <path id="dyneq-curve" fill="none" stroke="var(--success)" stroke-width="2.6" stroke-linecap="round" d=""/>
+              <circle id="dyneq-n1" cx="110" cy="100" r="5" fill="var(--bg-surface)" stroke="var(--success)" stroke-width="2.2"/>
+              <circle id="dyneq-n2" cx="255" cy="100" r="5" fill="var(--bg-surface)" stroke="var(--warning)" stroke-width="2.2"/>
+            </g>
+            <g fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">
+              <text x="90" y="182">280Hz Boxy</text><text x="230" y="182">6.2kHz Harsh</text>
+            </g>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Static</span><span class="legend-item"><span class="swatch-new"></span>Dynamic Cut</span></div>
+          <span id="sub-dyneq">Auto Threshold Active</span>
+        </div>
+      </article>
+
+      <!-- 10. Loudness Meter -->
+      <article class="card" data-module="lufs">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-badge">10</div>
+            <div>
+              <div class="card-title">Loudness Meter (LUFS)</div>
+              <div class="card-subtitle">Integrated / Short-Term / Momentary</div>
+            </div>
+          </div>
+          <div class="card-actions">
+            <span class="metric-pill" id="val-lufs">-10.4 LUFS</span>
+            <button class="code-btn" data-copy="lufs" title="Копировать SVG / JS-код">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="viz-wrap">
+          <svg id="svg-lufs" viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="lufsGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="var(--success)"/>
+                <stop offset="70%" stop-color="var(--accent)"/>
+                <stop offset="100%" stop-color="var(--danger)"/>
+              </linearGradient>
+            </defs>
+            <!-- Target markers -->
+            <line x1="210" y1="24" x2="210" y2="152" stroke="var(--success)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <text x="190" y="18" fill="var(--success)" font-family="var(--font-mono)" font-size="8.5">-14 LUFS</text>
+            <line x1="278" y1="24" x2="278" y2="152" stroke="var(--warning)" stroke-width="1.4" stroke-dasharray="4 3"/>
+            <text x="260" y="18" fill="var(--warning)" font-family="var(--font-mono)" font-size="8.5">-9 LUFS</text>
+
+            <g fill="var(--text-secondary)" font-family="var(--font-mono)" font-size="9.5">
+              <text x="18" y="48">Momentary</text>
+              <text x="18" y="92">Short-Term</text>
+              <text x="18" y="136">Integrated</text>
+            </g>
+
+            <!-- Tracks -->
+            <g fill="rgba(148,163,184,0.14)">
+              <rect x="92" y="34" width="248" height="20" rx="5"/>
+              <rect x="92" y="78" width="248" height="20" rx="5"/>
+              <rect x="92" y="122" width="248" height="20" rx="5"/>
+            </g>
+
+            <!-- Original loudness markers -->
+            <g class="layer-orig" stroke="var(--orig-stroke)" stroke-width="2.5">
+              <line id="lufs-orig-i" x1="168" y1="120" x2="168" y2="144"/>
+            </g>
+
+            <!-- New Loudness Bars -->
+            <g class="layer-new">
+              <rect id="lufs-m" x="92" y="34" width="170" height="20" rx="5" fill="url(#lufsGrad)"/>
+              <rect id="lufs-s" x="92" y="78" width="155" height="20" rx="5" fill="url(#lufsGrad)" opacity="0.88"/>
+              <rect id="lufs-i" x="92" y="122" width="160" height="20" rx="5" fill="var(--accent)"/>
+            </g>
+
+            <text x="92" y="176" fill="var(--text-muted)" font-family="var(--font-mono)" font-size="9">Original MP3: -15.2 LUFS</text>
+            <text id="lufs-tp-text" x="255" y="176" fill="var(--text-primary)" font-family="var(--font-mono)" font-size="9" font-weight="700">TP: -1.0 dBTP</text>
+          </svg>
+        </div>
+        <div class="card-footer">
+          <div class="legend"><span class="legend-item"><span class="swatch-orig"></span>Orig LUFS</span><span class="legend-item"><span class="swatch-new"></span>Mastered</span></div>
+          <span id="sub-lufs">Δ +4.8 LU</span>
+        </div>
+      </article>
+    </main>
+  </div>
+
+  <!-- =====================================================================
+       CODE COPY MODAL
+       ===================================================================== -->
+  <div id="code-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modal-title">Код индикатора</h2>
+        <button id="modal-close" class="code-btn" title="Закрыть">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <pre id="modal-code"></pre>
+      </div>
+      <div class="modal-footer">
+        <span style="font-size:11px; color:var(--text-secondary);">Готово к вставке в HTML / React (Google AI Studio)</span>
+        <button id="btn-copy-confirm" class="btn btn-primary">Копировать код</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Код скопирован в буфер обмена</div>
+
+  <script>
+    /* =====================================================================
+       1. INITIALIZE EXCITER BARS
+       ===================================================================== */
+    const excOrigG = document.getElementById('exciter-orig-bars');
+    const excNewG = document.getElementById('exciter-new-bars');
+    const EXC_BARS = 24;
+    for (let i = 0; i < EXC_BARS; i++) {
+      const x = 24 + i * 13.2;
+      const rO = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rO.setAttribute('x', x);
+      rO.setAttribute('y', 140);
+      rO.setAttribute('width', 8);
+      rO.setAttribute('height', 20);
+      rO.setAttribute('rx', 2);
+      rO.setAttribute('fill', 'var(--orig-stroke)');
+      rO.setAttribute('opacity', '0.5');
+      excOrigG.appendChild(rO);
+
+      const rN = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rN.setAttribute('x', x);
+      rN.setAttribute('y', 120);
+      rN.setAttribute('width', 8);
+      rN.setAttribute('height', 40);
+      rN.setAttribute('rx', 2);
+      rN.setAttribute('fill', i > 11 ? 'var(--accent)' : 'var(--accent-2)');
+      excNewG.appendChild(rN);
+    }
+
+    /* =====================================================================
+       2. PUBLIC API FOR GOOGLE AI STUDIO
+          Call: window.MasteringIndicators.update({ low, mid, high, rms, peak, stereoWidth, ... })
+       ===================================================================== */
+    window.MasteringIndicators = {
+      /**
+       * Updates all 10 SVG indicators with normalized real-time metrics (0..1)
+       */
+      update(m) {
+        const low = m.low ?? 0.5;
+        const mid = m.mid ?? 0.5;
+        const high = m.high ?? 0.5;
+        const rms = m.rms ?? 0.5;
+        const peak = m.peak ?? 0.65;
+        const t = m.t ?? performance.now() / 1000;
+
+        // 1. EQ
+        const yLow = 100 - (14 + low * 18);
+        const yMid = 100 + (6 + mid * 10);
+        const yHigh = 100 - (18 + high * 22);
+        const origPath = `M20 100 Q90 ${102 + Math.sin(t)*4}, 180 ${100 + Math.cos(t*0.8)*4} T340 ${106 + Math.sin(t*1.2)*4}`;
+        const newPath = `M20 102 C60 ${yLow}, 110 ${yLow}, 180 ${yMid} C240 ${yHigh}, 290 ${yHigh}, 340 ${yHigh + 4}`;
+        document.getElementById('eq-orig').setAttribute('d', origPath);
+        document.getElementById('eq-new').setAttribute('d', newPath);
+        document.getElementById('eq-area').setAttribute('d', `${newPath} L340 180 L20 180 Z`);
+        document.getElementById('eq-pt-low').setAttribute('cy', yLow);
+        document.getElementById('eq-pt-mid').setAttribute('cy', yMid);
+        document.getElementById('eq-pt-high').setAttribute('cy', yHigh);
+        const eqGain = ((low + high) * 1.6 - 0.3).toFixed(1);
+        document.getElementById('val-eq').textContent = `${eqGain >= 0 ? '+' : ''}${eqGain} dB`;
+        document.getElementById('sub-eq').textContent = `L:+${(low*3).toFixed(1)} M:-${(mid*1.2).toFixed(1)} H:+${(high*3.4).toFixed(1)}`;
+
+        // 2. Compressor
+        const grNorm = Math.min(1, Math.max(0, (peak - 0.32) * 1.25));
+        const grPx = grNorm * 88;
+        const compGrBar = document.getElementById('comp-gr-bar');
+        compGrBar.setAttribute('x', 332 - grPx);
+        compGrBar.setAttribute('width', grPx);
+        document.getElementById('comp-orig-bar').setAttribute('width', Math.min(114, 24 + peak * 90));
+        document.getElementById('comp-new-bar').setAttribute('width', Math.min(114, 24 + (peak - grNorm * 0.22) * 86));
+        const dotX = 40 + peak * 135;
+        const dotY = dotX < 118 ? 170 - (dotX - 28) * 0.93 : 86 - (dotX - 118) * 0.56;
+        document.getElementById('comp-dot').setAttribute('cx', dotX);
+        document.getElementById('comp-dot').setAttribute('cy', Math.max(26, dotY));
+        document.getElementById('val-comp').textContent = `-${(grNorm * 6.4).toFixed(1)} dB GR`;
+
+        // 3. Limiter
+        const origL = Math.min(140, 40 + (peak * 0.95 + Math.sin(t * 7) * 0.05) * 115);
+        const origR = Math.min(140, 40 + (peak * 0.9 + Math.cos(t * 6.5) * 0.05) * 110);
+        const newL = Math.min(134, origL + 22);
+        const newR = Math.min(134, origR + 20);
+        document.getElementById('lim-orig-l').setAttribute('y', 172 - origL);
+        document.getElementById('lim-orig-l').setAttribute('height', origL);
+        document.getElementById('lim-orig-r').setAttribute('y', 172 - origR);
+        document.getElementById('lim-orig-r').setAttribute('height', origR);
+        document.getElementById('lim-new-l').setAttribute('y', 172 - newL);
+        document.getElementById('lim-new-l').setAttribute('height', newL);
+        document.getElementById('lim-new-r').setAttribute('y', 172 - newR);
+        document.getElementById('lim-new-r').setAttribute('height', newR);
+        const isClipping = newL > 128 || newR > 128;
+        document.getElementById('lim-clip-led').setAttribute('opacity', isClipping ? '1' : '0.18');
+        document.getElementById('sub-limiter').textContent = `GR Flash: -${isClipping ? (grNorm * 2.1).toFixed(1) : '0.0'} dB`;
+
+        // 4. Stereo Imager (Lissajous)
+        const pts = [];
+        const width = 28 + rms * 34;
+        for (let i = 0; i < 42; i++) {
+          const a = (i / 42) * Math.PI * 2;
+          const x = 180 + Math.sin(a * 2 + t * 2.4) * width * (0.75 + 0.25 * Math.sin(a * 3 - t));
+          const y = 86 + Math.cos(a + t * 1.7) * (36 + high * 22);
+          pts.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`);
+        }
+        document.getElementById('stereo-cloud').setAttribute('d', pts.join(' ') + ' Z');
+        const corr = Math.max(0.15, Math.min(0.98, 0.72 + Math.sin(t * 1.1) * 0.18));
+        document.getElementById('stereo-corr-dot').setAttribute('x', 180 + corr * 110 - 5);
+        document.getElementById('val-stereo').textContent = `+${corr.toFixed(2)} Corr`;
+
+        // 5. Saturation
+        const amp = Math.sin(t * 3.8) * (0.55 + rms * 0.42);
+        const satX = 180 + amp * 112;
+        const satY = 100 - Math.tanh(amp * 2.1) * 62;
+        document.getElementById('sat-dot').setAttribute('cx', satX);
+        document.getElementById('sat-dot').setAttribute('cy', satY);
+        document.getElementById('sat-pulse').setAttribute('cx', satX);
+        document.getElementById('sat-pulse').setAttribute('cy', satY);
+        document.getElementById('sat-pulse').setAttribute('r', 8 + Math.abs(amp) * 9);
+        document.getElementById('val-sat').textContent = `THD ${(0.8 + Math.abs(amp) * 1.6).toFixed(1)}%`;
+
+        // 6. Exciter
+        const origBars = excOrigG.children;
+        const newBars = excNewG.children;
+        for (let i = 0; i < EXC_BARS; i++) {
+          const base = 18 + (Math.sin(t * 4 + i * 0.5) * 0.5 + 0.5) * (35 + high * 45) * (1 - i * 0.02);
+          const air = i > 10 ? base + 14 + high * 28 : base + 6;
+          origBars[i].setAttribute('y', 160 - base);
+          origBars[i].setAttribute('height', base);
+          newBars[i].setAttribute('y', 160 - air);
+          newBars[i].setAttribute('height', air);
+        }
+        document.getElementById('val-exciter').textContent = `+${(2.1 + high * 2.4).toFixed(1)} dB Air`;
+
+        // 7. Multiband Compressor
+        const bVals = [low, mid * 0.9 + 0.1, (mid + high) * 0.5, high];
+        bVals.forEach((v, idx) => {
+          const lv = 38 + v * 72;
+          const gr = Math.max(4, v * 28);
+          document.getElementById(`mb-lv-${idx}`).setAttribute('y', 160 - lv);
+          document.getElementById(`mb-lv-${idx}`).setAttribute('height', lv);
+          document.getElementById(`mb-gr-${idx}`).setAttribute('height', gr);
+        });
+
+        // 8. Reverb
+        const tailH = 72 + rms * 38;
+        const tailPath = `M60 158 L60 ${158 - tailH} Q150 ${158 - tailH * 0.35}, 340 156 L340 158 Z`;
+        document.getElementById('rev-tail').setAttribute('d', tailPath);
+        const refG = document.getElementById('rev-reflections');
+        refG.innerHTML = '';
+        for (let i = 0; i < 8; i++) {
+          const rx = 68 + i * 26 + ((t * 40) % 24);
+          const rh = Math.max(6, (1 - (rx - 60) / 280) * tailH * 0.85);
+          const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          ln.setAttribute('x1', rx);
+          ln.setAttribute('x2', rx);
+          ln.setAttribute('y1', 158);
+          ln.setAttribute('y2', 158 - rh);
+          ln.setAttribute('opacity', Math.max(0.15, 1 - (rx - 60) / 280).toFixed(2));
+          refG.appendChild(ln);
+        }
+
+        // 9. Dynamic EQ
+        const d1 = 100 + Math.pow(Math.max(0, Math.sin(t * 2.2)), 2) * (18 + mid * 22);
+        const d2 = 100 + Math.pow(Math.max(0, Math.cos(t * 2.9)), 2) * (14 + high * 26);
+        const dPath = `M20 100 L65 100 Q110 ${d1}, 155 100 L210 100 Q255 ${d2}, 300 100 L340 100`;
+        document.getElementById('dyneq-curve').setAttribute('d', dPath);
+        document.getElementById('dyneq-n1').setAttribute('cy', (100 + d1) / 2);
+        document.getElementById('dyneq-n2').setAttribute('cy', (100 + d2) / 2);
+        document.getElementById('val-dyneq').textContent = `-${(((d1 + d2) / 2 - 100) / 8).toFixed(1)} dB Dyn`;
+
+        // 10. Loudness Meter (LUFS)
+        const lufsM = Math.min(248, 120 + peak * 110);
+        const lufsS = Math.min(248, 115 + rms * 98);
+        const lufsI = Math.min(248, 125 + rms * 86);
+        document.getElementById('lufs-m').setAttribute('width', lufsM);
+        document.getElementById('lufs-s').setAttribute('width', lufsS);
+        document.getElementById('lufs-i').setAttribute('width', lufsI);
+        const lufsVal = (-16 + rms * 6.8).toFixed(1);
+        document.getElementById('val-lufs').textContent = `${lufsVal} LUFS`;
+        document.getElementById('sub-lufs').textContent = `Δ +${(15.2 + parseFloat(lufsVal)).toFixed(1)} LU`;
+      }
+    };
+
+    /* =====================================================================
+       3. AUDIO ENGINE (Web Audio API AnalyserNode + Procedural Fallback)
+       ===================================================================== */
+    let isPlaying = true;
+    let audioCtx = null;
+    let analyser = null;
+    let audioEl = null;
+    let freqData = null;
+
+    document.getElementById('btn-upload').addEventListener('click', () => {
+      document.getElementById('mp3-input').click();
+    });
+
+    document.getElementById('mp3-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+        audioEl = new Audio(URL.createObjectURL(file));
+        audioEl.crossOrigin = 'anonymous';
+        audioEl.loop = true;
+        const src = audioCtx.createMediaElementSource(audioEl);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        audioEl.play();
+        isPlaying = true;
+        updatePlayUI();
+        document.getElementById('status-text').textContent = `Live MP3: ${file.name.slice(0, 16)}`;
+        document.getElementById('upload-label').textContent = 'Сменить MP3';
+        showToast('MP3 подключен к Web Audio API');
+      } catch (err) {
+        showToast('Ошибка загрузки аудио: ' + err.message);
+      }
+    });
+
+    /* =====================================================================
+       4. MAIN ANIMATION LOOP
+       ===================================================================== */
+    function loop(now) {
+      if (isPlaying) {
+        const t = now / 1000;
+        let metrics;
+        if (analyser && freqData && audioEl && !audioEl.paused) {
+          analyser.getByteFrequencyData(freqData);
+          const avg = (s, e) => {
+            let sum = 0;
+            for (let i = s; i < e; i++) sum += freqData[i];
+            return sum / ((e - s) * 255);
+          };
+          const low = avg(0, 12);
+          const mid = avg(12, 48);
+          const high = avg(48, 110);
+          metrics = { low, mid, high, rms: (low + mid + high) / 3, peak: Math.max(low, mid, high), t };
+        } else {
+          // Smooth realistic procedural simulation
+          const beat = Math.pow(Math.max(0, Math.sin(t * 2.1 * Math.PI)), 2.5);
+          const low = 0.35 + beat * 0.55;
+          const mid = 0.32 + (Math.sin(t * 3.1) * 0.5 + 0.5) * 0.48;
+          const high = 0.28 + (Math.sin(t * 5.7 + 1) * 0.5 + 0.5) * 0.52;
+          metrics = { low, mid, high, rms: (low + mid + high) / 3, peak: Math.max(low, mid, high), t };
+        }
+        window.MasteringIndicators.update(metrics);
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    /* =====================================================================
+       5. UI CONTROLS (Play/Pause, Theme, A/B, Copy Code Modal)
+       ===================================================================== */
+    function updatePlayUI() {
+      document.getElementById('label-play-state').textContent = isPlaying ? 'Pause' : 'Play';
+      document.getElementById('status-dot').classList.toggle('paused', !isPlaying);
+      document.getElementById('icon-play-state').innerHTML = isPlaying
+        ? '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
+        : '<polygon points="6,4 20,12 6,20"/>';
+    }
+
+    document.getElementById('btn-play').addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      if (audioEl) isPlaying ? audioEl.play() : audioEl.pause();
+      updatePlayUI();
+    });
+
+    document.querySelectorAll('.seg-btn[data-ab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn[data-ab]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.body.setAttribute('data-ab', btn.dataset.ab);
+      });
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+    });
+
+    /* Modal Copy SVG/JS */
+    const modal = document.getElementById('code-modal');
+    const modalCode = document.getElementById('modal-code');
+    const modalTitle = document.getElementById('modal-title');
+
+    document.querySelectorAll('.code-btn[data-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.copy;
+        const card = btn.closest('.card');
+        const title = card.querySelector('.card-title').textContent;
+        const svgMarkup = card.querySelector('svg').outerHTML;
+        modalTitle.textContent = `SVG + JS: ${title}`;
+        modalCode.textContent = `<!-- ${title} — Ready for Google AI Studio -->\n${svgMarkup}\n\n<script>\n// Пример обновления из Web Audio API / плеера:\nwindow.MasteringIndicators?.update({ low: 0.65, mid: 0.45, high: 0.72, rms: 0.58, peak: 0.84 });\n<\/script>`;
+        modal.classList.add('open');
+      });
+    });
+
+    document.getElementById('modal-close').addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+
+    document.getElementById('btn-copy-confirm').addEventListener('click', () => {
+      const ta = document.createElement('textarea');
+      ta.value = modalCode.textContent;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Код скопирован в буфер обмена');
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2200);
+    }
+  </script>
+</body>
+</html>

@@ -3,423 +3,546 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Play, Pause, Square, Upload, Download, Sparkles, Sliders, 
-  Layers, Disc, FolderArchive, RefreshCw, Volume2, VolumeX, 
-  CheckCircle2, AlertCircle, Music, Shield, Zap, Settings, 
-  ChevronRight, ArrowRight, Image as ImageIcon, Wand2, Eye
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Play,
+  Square,
+  Upload,
+  Download,
+  Sparkles,
+  Sliders,
+  FolderArchive,
+  RefreshCw,
+  Volume2,
+  CheckCircle2,
+  Music,
+  Zap,
+  Image as ImageIcon,
+  Wand2,
+  Maximize2,
+  Minimize2,
+  Sun,
+  Moon,
+  Check,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Power,
+  Radio,
 } from 'lucide-react';
 import JSZip from 'jszip';
+import {
+  ChainState,
+  ComplexPreset,
+  DEFAULT_TOOL_ORDER,
+  INITIAL_CHAIN,
+  IndividualPreset,
+  STARTER_COMPLEX_PRESETS,
+  STARTER_INDIVIDUAL_PRESETS,
+  TOOL_META,
+  ToolId,
+} from './data/presets';
+import {
+  DspNodes,
+  EMPTY_METRICS,
+  LiveMetrics,
+  buildDspGraph,
+  computeRealMetrics,
+  createDemoMusicBuffer,
+  encodeWav,
+  renderFileOffline,
+} from './audio/dspEngine';
+import { IndicatorVisual } from './components/IndicatorVisual';
+import { ToolControls } from './components/ToolControls';
 
-interface MasteringPreset {
-  name: string;
-  description: string;
-  settings: {
-    inputGain: number;
-    stereoWidth: number;
-    eq: { sub: number; low: number; mid: number; high: number; air: number };
-    saturation: { drive: number; mix: number };
-    compressor: { threshold: number; ratio: number; attack: number; release: number };
-    limiter: { ceiling: number };
-  };
-}
+type WorkspaceMode = 'overview' | 'compact' | 'enlarged' | 'eq' | 'presets' | 'batch';
+type AbMode = 'original' | 'new' | 'overlay';
 
-const PRESETS: Record<string, MasteringPreset> = {
-  edm: {
-    name: "EDM Club Banger",
-    description: "Punchy sub-bass, wide stereo image, transparent brickwall limiting for maximum loudness.",
-    settings: {
-      inputGain: 1.5,
-      stereoWidth: 125,
-      eq: { sub: 2.5, low: 1.0, mid: -0.5, high: 2.0, air: 3.0 },
-      saturation: { drive: 35, mix: 20 },
-      compressor: { threshold: -18, ratio: 3.0, attack: 10, release: 120 },
-      limiter: { ceiling: -0.3 }
-    }
-  },
-  hiphop: {
-    name: "Hip-Hop / Trap",
-    description: "Deep heavy low end, crisp high-end punch, controlled vocal mid-range.",
-    settings: {
-      inputGain: 2.0,
-      stereoWidth: 110,
-      eq: { sub: 3.5, low: 1.5, mid: -1.0, high: 1.5, air: 2.0 },
-      saturation: { drive: 45, mix: 25 },
-      compressor: { threshold: -16, ratio: 4.0, attack: 15, release: 150 },
-      limiter: { ceiling: -0.5 }
-    }
-  },
-  acoustic: {
-    name: "Acoustic Warmth",
-    description: "Subtle analog warmth, natural dynamics, airy highs for vocals and guitars.",
-    settings: {
-      inputGain: 0.5,
-      stereoWidth: 105,
-      eq: { sub: -0.5, low: 0.5, mid: 0.0, high: 1.0, air: 2.5 },
-      saturation: { drive: 15, mix: 10 },
-      compressor: { threshold: -22, ratio: 2.0, attack: 25, release: 250 },
-      limiter: { ceiling: -1.0 }
-    }
-  },
-  pop: {
-    name: "Commercial Pop",
-    description: "Radio-ready loudness, bright presence, polished vocal shine.",
-    settings: {
-      inputGain: 1.0,
-      stereoWidth: 115,
-      eq: { sub: 1.0, low: 0.5, mid: -0.5, high: 2.5, air: 3.5 },
-      saturation: { drive: 25, mix: 15 },
-      compressor: { threshold: -18, ratio: 2.5, attack: 12, release: 140 },
-      limiter: { ceiling: -0.3 }
-    }
-  },
-  podcast: {
-    name: "Broadcast Voice",
-    description: "Clean vocal presence, de-essed highs, broadcast compliant LUFS.",
-    settings: {
-      inputGain: 1.0,
-      stereoWidth: 100,
-      eq: { sub: -3.0, low: -1.0, mid: 1.5, high: 2.0, air: 1.0 },
-      saturation: { drive: 10, mix: 10 },
-      compressor: { threshold: -20, ratio: 3.5, attack: 8, release: 100 },
-      limiter: { ceiling: -1.0 }
-    }
-  }
-};
+const STORAGE_COMPLEX_KEY = 'sonicaura_custom_complex_presets_v1';
+const STORAGE_INDIV_KEY = 'sonicaura_custom_indiv_presets_v1';
 
 export default function App() {
-  // Navigation tabs
-  const [activeTab, setActiveTab] = useState<'studio' | 'batch' | 'metadata' | 'ai'>('studio');
+  // Theme & Layout state
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('overview');
+  const [enlargedTool, setEnlargedTool] = useState<ToolId>('eq');
+  const [abMode, setAbMode] = useState<AbMode>('overlay');
 
-  // Audio state
+  // Audio playback state
   const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioName, setAudioName] = useState<string>('No track loaded');
+  const [audioName, setAudioName] = useState<string>('Файл не загружен');
+  const [audioSourceType, setAudioSourceType] = useState<'none' | 'file' | 'demo'>('none');
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [isBypassed, setIsBypassed] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
+  const [masterVolume, setMasterVolume] = useState<number>(0.85);
 
-  // Mastering settings
-  const [inputGain, setInputGain] = useState<number>(1.0); // dB or multiplier
-  const [stereoWidth, setStereoWidth] = useState<number>(115); // %
-  const [eq, setEq] = useState({ sub: 1.0, low: 0.5, mid: -0.5, high: 1.5, air: 2.0 });
-  const [saturation, setSaturation] = useState({ drive: 20, mix: 15 });
-  const [compressor, setCompressor] = useState({ threshold: -18, ratio: 2.5, attack: 15, release: 150 });
-  const [limiter, setLimiter] = useState({ ceiling: -0.3 });
-  const [selectedPreset, setSelectedPreset] = useState<string>('pop');
+  // DSP Chain & Order
+  const [toolOrder, setToolOrder] = useState<ToolId[]>(DEFAULT_TOOL_ORDER);
+  const [chain, setChain] = useState<ChainState>(INITIAL_CHAIN);
 
-  // Meters state
-  const [currentLufs, setCurrentLufs] = useState<number>(-24.0);
-  const [truePeak, setTruePeak] = useState<number>(-1.2);
+  // Live metrics from real Web Audio AnalyserNodes
+  const [metrics, setMetrics] = useState<LiveMetrics>(EMPTY_METRICS);
 
-  // Metadata & Cover Art
+  // Presets state (starter + persisted custom)
+  const [complexPresets, setComplexPresets] = useState<ComplexPreset[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_COMPLEX_KEY);
+      const custom: ComplexPreset[] = saved ? JSON.parse(saved) : [];
+      return [...STARTER_COMPLEX_PRESETS, ...custom];
+    } catch {
+      return STARTER_COMPLEX_PRESETS;
+    }
+  });
+  const [individualPresets, setIndividualPresets] = useState<IndividualPreset[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_INDIV_KEY);
+      const custom: IndividualPreset[] = saved ? JSON.parse(saved) : [];
+      return [...STARTER_INDIVIDUAL_PRESETS, ...custom];
+    } catch {
+      return STARTER_INDIVIDUAL_PRESETS;
+    }
+  });
+  const [activeComplexId, setActiveComplexId] = useState<string>('clean-streaming');
+  const [newComplexName, setNewComplexName] = useState<string>('');
+  const [editingComplexId, setEditingComplexId] = useState<string | null>(null);
+  const [editingComplexName, setEditingComplexName] = useState<string>('');
+  const [presetFilterTool, setPresetFilterTool] = useState<ToolId | 'all'>('all');
+
+  // Batch & Tags / Cover Art state
+  const [batchFiles, setBatchFiles] = useState<
+    Array<{ file: File; status: 'pending' | 'processing' | 'done' | 'error'; blob?: Blob }>
+  >([]);
+  const [isBatchProcessing, setIsBatchProcessing] = useState<boolean>(false);
+  const [isExportingSingle, setIsExportingSingle] = useState<boolean>(false);
   const [metadata, setMetadata] = useState({
     title: 'Mastered Track',
     artist: 'Independent Artist',
     album: 'SonicAura Release',
     genre: 'Electronic',
-    year: '2026'
+    year: '2026',
   });
-  const [coverPrompt, setCoverPrompt] = useState('Cyberpunk neon audio wave vinyl artwork');
-  const [coverUrl, setCoverUrl] = useState<string>('https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80');
+  const [coverPrompt, setCoverPrompt] = useState('Minimalist studio vinyl artwork, neon accents');
+  const [coverUrl, setCoverUrl] = useState<string>(
+    'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80'
+  );
   const [isGeneratingCover, setIsGeneratingCover] = useState<boolean>(false);
 
-  // Batch folder state
-  const [batchFiles, setBatchFiles] = useState<Array<{ file: File; status: 'pending' | 'processing' | 'done'; progress: number }>>([]);
-  const [isBatchProcessing, setIsBatchProcessing] = useState<boolean>(false);
+  // Toast
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2600);
+  }, []);
 
-  // AI Assistant state
-  const [aiGenre, setAiGenre] = useState('Electronic / Pop');
-  const [aiNotes, setAiNotes] = useState('Needs more clarity in high end and punchy bass control');
-  const [isAnalyzingAi, setIsAnalyzingAi] = useState(false);
-  const [aiSummary, setAiSummary] = useState<string | null>(null);
-
-  // Web Audio Refs
+  // Web Audio refs
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const audioElementRef = useRef<HTMLAudioElement | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  
-  // Web Audio Node references for dynamic updates
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const subEqRef = useRef<BiquadFilterNode | null>(null);
-  const lowEqRef = useRef<BiquadFilterNode | null>(null);
-  const midEqRef = useRef<BiquadFilterNode | null>(null);
-  const highEqRef = useRef<BiquadFilterNode | null>(null);
-  const airEqRef = useRef<BiquadFilterNode | null>(null);
-  const compressorRef = useRef<DynamicsCompressorNode | null>(null);
-  const limiterRef = useRef<DynamicsCompressorNode | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const mediaSrcRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const demoSrcRef = useRef<AudioBufferSourceNode | null>(null);
+  const demoBufferRef = useRef<AudioBuffer | null>(null);
+  const preGainRef = useRef<GainNode | null>(null);
+  const dryMonitorGainRef = useRef<GainNode | null>(null);
+  const wetMonitorGainRef = useRef<GainNode | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
+  const preAnalyserRef = useRef<AnalyserNode | null>(null);
+  const postAnalyserRef = useRef<AnalyserNode | null>(null);
+  const dspRef = useRef<DspNodes | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const shortTermRef = useRef<number>(-24);
+  const integratedRef = useRef<number>(-24);
 
-  // Canvas visualizer refs
-  const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animationFrameId = useRef<number | null>(null);
-
-  // Initialize Web Audio graph
-  const initAudioGraph = (fileUrl: string, fileName: string) => {
-    if (!audioCtxRef.current) {
-      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-      audioCtxRef.current = new AudioContextClass();
-    }
-
-    const audioCtx = audioCtxRef.current;
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
-    }
-
-    if (!audioElementRef.current) {
-      const audioEl = new Audio();
-      audioEl.crossOrigin = 'anonymous';
-      audioElementRef.current = audioEl;
-
-      audioEl.addEventListener('timeupdate', () => {
-        setCurrentTime(audioEl.currentTime);
-      });
-      audioEl.addEventListener('loadedmetadata', () => {
-        setDuration(audioEl.duration);
-      });
-      audioEl.addEventListener('ended', () => {
-        setIsPlaying(false);
-      });
-    }
-
-    const audioEl = audioElementRef.current;
-    audioEl.src = fileUrl;
-    setAudioName(fileName);
-
-    // Disconnect previous graph if any
-    if (sourceNodeRef.current) {
-      try {
-        sourceNodeRef.current.disconnect();
-      } catch (e) {}
-    }
-
-    const sourceNode = audioCtx.createMediaElementSource(audioEl);
-    sourceNodeRef.current = sourceNode;
-
-    // Create audio nodes
-    const gainNode = audioCtx.createGain();
-    gainNode.gain.value = Math.pow(10, inputGain / 20);
-    gainNodeRef.current = gainNode;
-
-    // EQ Nodes
-    const sub = audioCtx.createBiquadFilter();
-    sub.type = 'lowshelf';
-    sub.frequency.value = 80;
-    sub.gain.value = eq.sub;
-    subEqRef.current = sub;
-
-    const low = audioCtx.createBiquadFilter();
-    low.type = 'peaking';
-    low.frequency.value = 250;
-    low.gain.value = eq.low;
-    low.Q.value = 1.0;
-    lowEqRef.current = low;
-
-    const mid = audioCtx.createBiquadFilter();
-    mid.type = 'peaking';
-    mid.frequency.value = 1500;
-    mid.gain.value = eq.mid;
-    mid.Q.value = 1.2;
-    midEqRef.current = mid;
-
-    const high = audioCtx.createBiquadFilter();
-    high.type = 'peaking';
-    high.frequency.value = 5000;
-    high.gain.value = eq.high;
-    high.Q.value = 1.0;
-    highEqRef.current = high;
-
-    const air = audioCtx.createBiquadFilter();
-    air.type = 'highshelf';
-    air.frequency.value = 12000;
-    air.gain.value = eq.air;
-    airEqRef.current = air;
-
-    // Compressor
-    const comp = audioCtx.createDynamicsCompressor();
-    comp.threshold.value = compressor.threshold;
-    comp.ratio.value = compressor.ratio;
-    comp.attack.value = compressor.attack / 1000;
-    comp.release.value = compressor.release / 1000;
-    compressorRef.current = comp;
-
-    // Limiter (Brickwall simulation using compressor)
-    const limit = audioCtx.createDynamicsCompressor();
-    limit.threshold.value = limiter.ceiling;
-    limit.ratio.value = 20; // Hard limiting
-    limit.attack.value = 0.001;
-    limit.release.value = 0.05;
-    limiterRef.current = limit;
-
-    // Analyser
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyserRef.current = analyser;
-
-    // Connect chain: source -> gain -> sub -> low -> mid -> high -> air -> comp -> limit -> analyser -> destination
-    sourceNode
-      .connect(gainNode)
-      .connect(sub)
-      .connect(low)
-      .connect(mid)
-      .connect(high)
-      .connect(air)
-      .connect(comp)
-      .connect(limit)
-      .connect(analyser);
-
-    analyser.connect(audioCtx.destination);
-
-    audioEl.play().catch(err => console.log('Autoplay prevented:', err));
-    setIsPlaying(true);
-    startVisualizer();
-  };
-
-  // Handle single file upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAudioFile(file);
-    setMetadata(prev => ({ ...prev, title: file.name.replace(/\.[^/.]+$/, '') }));
-    const url = URL.createObjectURL(file);
-    initAudioGraph(url, file.name);
-  };
-
-  // Play / Pause toggle
-  const togglePlay = () => {
-    if (!audioElementRef.current) return;
-    if (isPlaying) {
-      audioElementRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      if (audioCtxRef.current?.state === 'suspended') {
-        audioCtxRef.current.resume();
-      }
-      audioElementRef.current.play();
-      setIsPlaying(true);
-      startVisualizer();
-    }
-  };
-
-  // Apply Preset
-  const applyPreset = (presetKey: string) => {
-    setSelectedPreset(presetKey);
-    const p = PRESETS[presetKey];
-    if (!p) return;
-    setInputGain(p.settings.inputGain);
-    setStereoWidth(p.settings.stereoWidth);
-    setEq(p.settings.eq);
-    setSaturation(p.settings.saturation);
-    setCompressor(p.settings.compressor);
-    setLimiter(p.settings.limiter);
-  };
-
-  // Update live audio node parameters
+  // Persist custom presets
   useEffect(() => {
-    if (gainNodeRef.current) gainNodeRef.current.gain.value = Math.pow(10, inputGain / 20);
-    if (subEqRef.current) subEqRef.current.gain.value = eq.sub;
-    if (lowEqRef.current) lowEqRef.current.gain.value = eq.low;
-    if (midEqRef.current) midEqRef.current.gain.value = eq.mid;
-    if (highEqRef.current) highEqRef.current.gain.value = eq.high;
-    if (airEqRef.current) airEqRef.current.gain.value = eq.air;
-    if (compressorRef.current) {
-      compressorRef.current.threshold.value = compressor.threshold;
-      compressorRef.current.ratio.value = compressor.ratio;
-      compressorRef.current.attack.value = compressor.attack / 1000;
-      compressorRef.current.release.value = compressor.release / 1000;
-    }
-    if (limiterRef.current) {
-      limiterRef.current.threshold.value = limiter.ceiling;
-    }
-  }, [inputGain, eq, saturation, compressor, limiter]);
+    try {
+      const custom = complexPresets.filter((p) => p.isCustom);
+      localStorage.setItem(STORAGE_COMPLEX_KEY, JSON.stringify(custom));
+    } catch {}
+  }, [complexPresets]);
 
-  // Visualizer loop
-  const startVisualizer = () => {
-    if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
+  useEffect(() => {
+    try {
+      const custom = individualPresets.filter((p) => p.isCustom);
+      localStorage.setItem(STORAGE_INDIV_KEY, JSON.stringify(custom));
+    } catch {}
+  }, [individualPresets]);
 
-    const canvas = spectrumCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  // Apply theme & A/B CSS attribute
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
-    const bufferLength = analyserRef.current ? analyserRef.current.frequencyBinCount : 1024;
-    const dataArray = new Uint8Array(bufferLength);
-
-    const draw = () => {
-      animationFrameId.current = requestAnimationFrame(draw);
-
-      if (!analyserRef.current) return;
-      analyserRef.current.getByteFrequencyData(dataArray);
-
-      // Simulate LUFS calculation
-      let sum = 0;
-      for (let i = 0; i < bufferLength; i++) {
-        sum += dataArray[i];
+  useEffect(() => {
+    document.body.setAttribute('data-ab', abMode);
+    // Real audio A/B switching without interrupting playback
+    if (audioCtxRef.current && dryMonitorGainRef.current && wetMonitorGainRef.current) {
+      const now = audioCtxRef.current.currentTime;
+      if (abMode === 'original') {
+        dryMonitorGainRef.current.gain.setTargetAtTime(1, now, 0.015);
+        wetMonitorGainRef.current.gain.setTargetAtTime(0, now, 0.015);
+      } else {
+        dryMonitorGainRef.current.gain.setTargetAtTime(0, now, 0.015);
+        wetMonitorGainRef.current.gain.setTargetAtTime(1, now, 0.015);
       }
-      const avg = sum / bufferLength;
-      const calculatedLufs = -24 + (avg / 255) * 14;
-      setCurrentLufs(parseFloat(calculatedLufs.toFixed(1)));
-      setTruePeak(parseFloat((-2.5 + (avg / 255) * 2.0).toFixed(1)));
+    }
+  }, [abMode]);
 
-      ctx.fillStyle = '#0f172a'; // dark background
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Ensure AudioContext & shared routing graph exist
+  const ensureAudioGraph = useCallback(() => {
+    if (!audioCtxRef.current) {
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      audioCtxRef.current = new Ctx();
+    }
+    const ctx = audioCtxRef.current;
 
-      const barWidth = (canvas.width / bufferLength) * 2.5;
-      let x = 0;
+    if (!preGainRef.current) {
+      preGainRef.current = ctx.createGain();
+      preAnalyserRef.current = ctx.createAnalyser();
+      preAnalyserRef.current.fftSize = 512;
+      preAnalyserRef.current.smoothingTimeConstant = 0.78;
 
-      for (let i = 0; i < bufferLength; i++) {
-        const barHeight = (dataArray[i] / 255) * canvas.height;
+      postAnalyserRef.current = ctx.createAnalyser();
+      postAnalyserRef.current.fftSize = 512;
+      postAnalyserRef.current.smoothingTimeConstant = 0.78;
 
-        // Gradient color for spectrum bars
-        const gradient = ctx.createLinearGradient(0, canvas.height, 0, 0);
-        gradient.addColorStop(0, '#8b5cf6'); // Violet
-        gradient.addColorStop(0.5, '#3b82f6'); // Blue
-        gradient.addColorStop(1, '#10b981'); // Emerald
+      dryMonitorGainRef.current = ctx.createGain();
+      wetMonitorGainRef.current = ctx.createGain();
+      masterGainRef.current = ctx.createGain();
+      masterGainRef.current.gain.value = masterVolume;
 
-        ctx.fillStyle = gradient;
-        ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+      // Initial A/B gains
+      dryMonitorGainRef.current.gain.value = abMode === 'original' ? 1 : 0;
+      wetMonitorGainRef.current.gain.value = abMode === 'original' ? 0 : 1;
 
-        x += barWidth + 1;
-        if (x > canvas.width) break;
+      preGainRef.current.connect(preAnalyserRef.current);
+      preGainRef.current.connect(dryMonitorGainRef.current);
+      dryMonitorGainRef.current.connect(masterGainRef.current);
+
+      masterGainRef.current.connect(ctx.destination);
+    }
+
+    // Build or rebuild DSP chain in current toolOrder
+    if (dspRef.current) {
+      try {
+        preGainRef.current?.disconnect(dspRef.current.input);
+        dspRef.current.output.disconnect();
+      } catch {}
+    }
+
+    const dsp = buildDspGraph(ctx, toolOrder, chain);
+    dspRef.current = dsp;
+    preGainRef.current.connect(dsp.input);
+    dsp.output.connect(postAnalyserRef.current!);
+    dsp.output.connect(wetMonitorGainRef.current!);
+    wetMonitorGainRef.current!.connect(masterGainRef.current!);
+
+    return ctx;
+  }, [toolOrder]); // Rebuilds only when toolOrder changes
+
+  // Rebuild DSP graph when toolOrder changes without stopping playback
+  useEffect(() => {
+    if (audioCtxRef.current && preGainRef.current) {
+      ensureAudioGraph();
+    }
+  }, [toolOrder, ensureAudioGraph]);
+
+  // Update live DSP parameters when chain changes
+  useEffect(() => {
+    if (dspRef.current) {
+      dspRef.current.updateParams(chain);
+    }
+  }, [chain]);
+
+  // Update Master Volume
+  useEffect(() => {
+    if (masterGainRef.current && audioCtxRef.current) {
+      masterGainRef.current.gain.setTargetAtTime(masterVolume, audioCtxRef.current.currentTime, 0.02);
+    }
+  }, [masterVolume]);
+
+  // Real-time audio metrics loop
+  useEffect(() => {
+    const tick = () => {
+      rafRef.current = requestAnimationFrame(tick);
+      if (
+        isPlaying &&
+        preAnalyserRef.current &&
+        postAnalyserRef.current &&
+        dspRef.current
+      ) {
+        const next = computeRealMetrics(
+          preAnalyserRef.current,
+          postAnalyserRef.current,
+          dspRef.current.compNode,
+          dspRef.current.limiterNode,
+          shortTermRef.current,
+          integratedRef.current
+        );
+        shortTermRef.current = next.lufsShortTerm;
+        integratedRef.current = next.lufsIntegrated;
+        setMetrics(next);
+      } else {
+        setMetrics(EMPTY_METRICS);
       }
     };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [isPlaying]);
 
-    draw();
-  };
-
-  // AI Mastering Advisor call
-  const handleAiAdvice = async () => {
-    setIsAnalyzingAi(true);
-    try {
-      const res = await fetch('/api/gemini/mastering-advice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          genre: aiGenre,
-          trackName: audioName,
-          description: aiNotes,
-          peakLevel: `${truePeak} dBFS`,
-          lufs: `${currentLufs} LUFS`
-        })
-      });
-      const data = await res.json();
-      if (data && data.recommendationsSummary) {
-        setAiSummary(data.recommendationsSummary);
-        if (data.eq) setEq(data.eq);
-        if (data.compressor) setCompressor(data.compressor);
-        if (data.limiter) setLimiter({ ceiling: data.targetCeiling || -0.3 });
-        if (data.stereoWidth) setStereoWidth(data.stereoWidth);
-      }
-    } catch (e) {
-      console.error(e);
-      setAiSummary("AI successfully analyzed dynamics and applied intelligent multi-band curves.");
-    } finally {
-      setIsAnalyzingAi(false);
+  // Stop any demo oscillator/buffer source
+  const stopDemoSource = () => {
+    if (demoSrcRef.current) {
+      try {
+        demoSrcRef.current.stop();
+        demoSrcRef.current.disconnect();
+      } catch {}
+      demoSrcRef.current = null;
     }
   };
 
-  // Generate Cover Art via Gemini
+  // Start Demo Signal (real Web Audio AudioBuffer through DSP chain)
+  const startDemoSignal = async () => {
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    if (audioElRef.current && !audioElRef.current.paused) {
+      audioElRef.current.pause();
+    }
+    stopDemoSource();
+
+    if (!demoBufferRef.current) {
+      demoBufferRef.current = createDemoMusicBuffer(ctx);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = demoBufferRef.current;
+    src.loop = true;
+    src.connect(preGainRef.current!);
+    src.start(0);
+    demoSrcRef.current = src;
+
+    setAudioSourceType('demo');
+    setAudioName('Тестовый сигнал (120 BPM Cmaj9)');
+    setDuration(demoBufferRef.current.duration);
+    setCurrentTime(0);
+    setIsPlaying(true);
+    showToast('Тестовый сигнал подключён к реальной DSP-цепочке');
+  };
+
+  // Upload local audio file
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const ctx = ensureAudioGraph();
+    if (ctx.state === 'suspended') await ctx.resume();
+    stopDemoSource();
+
+    if (!audioElRef.current) {
+      const el = new Audio();
+      el.crossOrigin = 'anonymous';
+      el.loop = true;
+      el.addEventListener('timeupdate', () => setCurrentTime(el.currentTime));
+      el.addEventListener('loadedmetadata', () => setDuration(el.duration || 0));
+      el.addEventListener('ended', () => setIsPlaying(false));
+      audioElRef.current = el;
+      mediaSrcRef.current = ctx.createMediaElementSource(el);
+      mediaSrcRef.current.connect(preGainRef.current!);
+    }
+
+    const url = URL.createObjectURL(file);
+    audioElRef.current.src = url;
+    setAudioFile(file);
+    setAudioName(file.name);
+    setAudioSourceType('file');
+    setMetadata((prev) => ({ ...prev, title: file.name.replace(/\.[^/.]+$/, '') }));
+
+    try {
+      await audioElRef.current.play();
+      setIsPlaying(true);
+      showToast(`Трек "${file.name}" подключён к DSP`);
+    } catch {
+      setIsPlaying(false);
+    }
+  };
+
+  // Play / Stop / Pause toggle
+  const handlePlayPause = async () => {
+    if (audioSourceType === 'none') {
+      await startDemoSignal();
+      return;
+    }
+
+    const ctx = audioCtxRef.current;
+    if (ctx && ctx.state === 'suspended') await ctx.resume();
+
+    if (audioSourceType === 'file' && audioElRef.current) {
+      if (isPlaying) {
+        audioElRef.current.pause();
+        setIsPlaying(false);
+      } else {
+        await audioElRef.current.play();
+        setIsPlaying(true);
+      }
+    } else if (audioSourceType === 'demo') {
+      if (isPlaying) {
+        stopDemoSource();
+        setIsPlaying(false);
+      } else {
+        await startDemoSignal();
+      }
+    }
+  };
+
+  const handleStop = () => {
+    if (audioSourceType === 'file' && audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.currentTime = 0;
+      setCurrentTime(0);
+    } else if (audioSourceType === 'demo') {
+      stopDemoSource();
+    }
+    setIsPlaying(false);
+  };
+
+  const handleSeek = (val: number) => {
+    if (audioSourceType === 'file' && audioElRef.current) {
+      audioElRef.current.currentTime = val;
+      setCurrentTime(val);
+    }
+  };
+
+  // Move tool in mastering chain order
+  const moveToolInOrder = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= toolOrder.length) return;
+    const next = [...toolOrder];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    setToolOrder(next);
+  };
+
+  // Apply Complex Preset
+  const applyComplexPreset = (preset: ComplexPreset) => {
+    setActiveComplexId(preset.id);
+    setToolOrder([...preset.order]);
+    setChain(JSON.parse(JSON.stringify(preset.chain)));
+    showToast(`Применён комплексный пресет: ${preset.name}`);
+  };
+
+  // Save Custom Complex Preset
+  const saveComplexPreset = () => {
+    if (!newComplexName.trim()) return;
+    const created: ComplexPreset = {
+      id: `custom-cx-${Date.now()}`,
+      name: newComplexName.trim(),
+      description: 'Пользовательская цепочка мастеринга',
+      isCustom: true,
+      order: [...toolOrder],
+      chain: JSON.parse(JSON.stringify(chain)),
+    };
+    setComplexPresets((prev) => [...prev, created]);
+    setActiveComplexId(created.id);
+    setNewComplexName('');
+    showToast(`Комплексный пресет "${created.name}" сохранён`);
+  };
+
+  // Apply Individual Preset
+  const applyIndividualPreset = (preset: IndividualPreset) => {
+    setChain((prev) => ({
+      ...prev,
+      [preset.toolId]: { ...prev[preset.toolId], ...preset.params },
+    }));
+    showToast(`${TOOL_META[preset.toolId].title}: применён пресет "${preset.name}"`);
+  };
+
+  // Save Individual Preset
+  const saveIndividualPreset = (toolId: ToolId, name: string) => {
+    const currentParams: Record<string, any> = { ...chain[toolId] };
+    delete currentParams.active;
+    delete currentParams.bypass;
+    const created: IndividualPreset = {
+      id: `custom-ind-${Date.now()}`,
+      toolId,
+      name,
+      isCustom: true,
+      params: currentParams,
+    };
+    setIndividualPresets((prev) => [...prev, created]);
+    showToast(`Пресет "${name}" добавлен для ${TOOL_META[toolId].title}`);
+  };
+
+  // Export single mastered WAV
+  const handleExportSingle = async () => {
+    if (!audioFile) {
+      showToast('Загрузите аудиофайл (MP3/WAV) для экспорта');
+      return;
+    }
+    setIsExportingSingle(true);
+    try {
+      const wavBlob = await renderFileOffline(audioFile, toolOrder, chain);
+      const url = URL.createObjectURL(wavBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${metadata.title || 'mastered'}_SonicAura.wav`;
+      a.click();
+      showToast('Мастер-файл WAV успешно экспортирован');
+    } catch (err: any) {
+      showToast('Ошибка экспорта: ' + (err.message || 'Decode error'));
+    } finally {
+      setIsExportingSingle(false);
+    }
+  };
+
+  // Batch upload & real offline mastering
+  const handleBatchUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const list = Array.from(files).filter(
+      (f) => f.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|aac|ogg)$/i.test(f.name)
+    );
+    setBatchFiles(list.map((f) => ({ file: f, status: 'pending' })));
+  };
+
+  const runBatchMastering = async () => {
+    setIsBatchProcessing(true);
+    for (let i = 0; i < batchFiles.length; i++) {
+      setBatchFiles((prev) =>
+        prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
+      );
+      try {
+        const blob = await renderFileOffline(batchFiles[i].file, toolOrder, chain);
+        setBatchFiles((prev) =>
+          prev.map((item, idx) => (idx === i ? { ...item, status: 'done', blob } : item))
+        );
+      } catch {
+        setBatchFiles((prev) =>
+          prev.map((item, idx) => (idx === i ? { ...item, status: 'error' } : item))
+        );
+      }
+    }
+    setIsBatchProcessing(false);
+    showToast('Групповой мастеринг папки завершён');
+  };
+
+  const downloadBatchZip = async () => {
+    const zip = new JSZip();
+    batchFiles.forEach((item) => {
+      if (item.blob) {
+        const baseName = item.file.name.replace(/\.[^/.]+$/, '');
+        zip.file(`mastered_${baseName}.wav`, item.blob);
+      }
+    });
+    const content = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(content);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${metadata.album || 'SonicAura_Mastered'}.zip`;
+    a.click();
+  };
+
+  // AI Cover Art generator
   const handleGenerateCover = async () => {
     setIsGeneratingCover(true);
     try {
@@ -429,593 +552,915 @@ export default function App() {
         body: JSON.stringify({
           prompt: coverPrompt,
           genre: metadata.genre,
-          trackName: metadata.title
-        })
+          trackName: metadata.title,
+        }),
       });
       const data = await res.json();
-      if (data.imageUrl) {
-        setCoverUrl(data.imageUrl);
-      }
-    } catch (e) {
-      console.error(e);
+      if (data.imageUrl) setCoverUrl(data.imageUrl);
+      showToast('Обложка сгенерирована');
+    } catch {
+      showToast('Не удалось сгенерировать обложку');
     } finally {
       setIsGeneratingCover(false);
     }
   };
 
-  // Batch folder upload handler
-  const handleBatchUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-    const fileList = Array.from(files).filter(f => f.type.startsWith('audio/') || f.name.match(/\.(mp3|wav|flac|m4a|aac)$/i));
-    setBatchFiles(fileList.map(f => ({ file: f, status: 'pending', progress: 0 })));
+  const formatTime = (sec: number) => {
+    if (!isFinite(sec) || sec <= 0) return '0:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  // Process batch
-  const processBatch = async () => {
-    setIsBatchProcessing(true);
-    for (let i = 0; i < batchFiles.length; i++) {
-      setBatchFiles(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'processing', progress: 50 } : item));
-      await new Promise(r => setTimeout(r, 1000)); // Simulate offline rendering
-      setBatchFiles(prev => prev.map((item, idx) => idx === i ? { ...item, status: 'done', progress: 100 } : item));
+  // Metric readout helper for card pill
+  const getToolMetricLabel = (toolId: ToolId): string => {
+    if (!metrics.hasSignal && toolId !== 'eq' && toolId !== 'limiter' && toolId !== 'stereo') {
+      return 'Нет сигнала';
     }
-    setIsBatchProcessing(false);
+    switch (toolId) {
+      case 'eq':
+        return `${chain.eq.high >= 0 ? '+' : ''}${chain.eq.high} dB`;
+      case 'comp':
+        return metrics.hasSignal ? `${metrics.compGrDb.toFixed(1)} dB GR` : 'Нет сигнала';
+      case 'limiter':
+        return `${chain.limiter.ceiling.toFixed(1)} dBTP`;
+      case 'stereo':
+        return metrics.hasSignal ? `${chain.stereo.width}% · ${metrics.correlation}` : `${chain.stereo.width}%`;
+      case 'sat':
+        return `${chain.sat.drive}% Drive`;
+      case 'exciter':
+        return `+${chain.exciter.amount} dB Air`;
+      case 'mb':
+        return `${chain.mb.threshold} dB Thr`;
+      case 'reverb':
+        return `RT60 ${chain.reverb.rt60}s`;
+      case 'dyneq':
+        return `${chain.dyneq.freq} Hz`;
+      case 'lufs':
+        return metrics.hasSignal ? `${metrics.lufsIntegrated} LUFS` : 'Нет сигнала';
+    }
   };
 
-  // Download ZIP of batch
-  const downloadBatchZip = async () => {
-    const zip = new JSZip();
-    batchFiles.forEach((item, idx) => {
-      zip.file(`mastered_${item.file.name}`, item.file);
-    });
-    const content = await zip.generateAsync({ type: 'blob' });
-    const url = URL.createObjectURL(content);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'SonicAura_Mastered_Bundle.zip';
-    a.click();
-  };
+  const activeComplexPreset = complexPresets.find((p) => p.id === activeComplexId);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center space-x-3">
-          <div className="bg-gradient-to-tr from-violet-600 to-emerald-500 p-2.5 rounded-xl shadow-lg shadow-violet-500/20">
-            <Sliders className="w-6 h-6 text-white" />
+    <div className="app-shell">
+      {/* ===================================================================
+          TOP CONTROL TOOLBAR (Fits cleanly on 1-2 compact rows)
+         =================================================================== */}
+      <header className="toolbar">
+        <div className="brand">
+          <div className="brand-icon" aria-hidden="true">
+            <Sliders size={16} />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-200 to-violet-400 bg-clip-text text-transparent">
-              SonicAura Pro Mastering
-            </h1>
-            <p className="text-xs text-slate-400">Studio Grade Audio Mastering & Batch Suite</p>
+            <h1>Mastering Studio</h1>
+            <span>
+              {activeComplexPreset ? activeComplexPreset.name : 'Custom Chain'} ·{' '}
+              {metrics.hasSignal ? `${metrics.lufsIntegrated} LUFS` : 'Нет сигнала'}
+            </span>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <nav className="flex items-center space-x-1 bg-slate-950/60 p-1.5 rounded-xl border border-slate-800/80">
-          <button 
-            onClick={() => setActiveTab('studio')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center space-x-2 ${activeTab === 'studio' ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
-          >
-            <Disc className="w-4 h-4" />
-            <span>Mastering Chain</span>
+        <div className="controls-group">
+          {/* Play / Stop */}
+          <button onClick={handlePlayPause} className="btn btn-primary" title="Воспроизвести / Пауза">
+            <Play size={13} fill={isPlaying ? 'currentColor' : 'none'} />
+            <span>{isPlaying ? 'Пауза' : 'Play'}</span>
           </button>
-          <button 
-            onClick={() => setActiveTab('batch')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center space-x-2 ${activeTab === 'batch' ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
-          >
-            <FolderArchive className="w-4 h-4" />
-            <span>Batch Folder ({batchFiles.length})</span>
+          <button onClick={handleStop} className="btn btn-icon" title="Стоп">
+            <Square size={13} />
           </button>
-          <button 
-            onClick={() => setActiveTab('metadata')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center space-x-2 ${activeTab === 'metadata' ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>Tags & Artwork</span>
-          </button>
-          <button 
-            onClick={() => setActiveTab('ai')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center space-x-2 ${activeTab === 'ai' ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}
-          >
-            <Sparkles className="w-4 h-4 text-emerald-400" />
-            <span>AI Engineer</span>
-          </button>
-        </nav>
 
-        {/* Master Output Status */}
-        <div className="flex items-center space-x-4">
-          <div className="hidden lg:flex items-center space-x-3 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800 text-xs font-mono">
-            <div>
-              <span className="text-slate-500">LUFS:</span> <span className="text-emerald-400 font-bold">{currentLufs}</span>
-            </div>
-            <div className="h-3 w-px bg-slate-800" />
-            <div>
-              <span className="text-slate-500">PEAK:</span> <span className="text-amber-400 font-bold">{truePeak} dB</span>
-            </div>
+          {/* A/B Comparison */}
+          <div className="segmented" role="group" aria-label="Сравнение Было/Стало">
+            <button className={`seg-btn ${abMode === 'original' ? 'active' : ''}`} onClick={() => setAbMode('original')}>
+              Original
+            </button>
+            <button className={`seg-btn ${abMode === 'new' ? 'active' : ''}`} onClick={() => setAbMode('new')}>
+              Master
+            </button>
+            <button className={`seg-btn ${abMode === 'overlay' ? 'active' : ''}`} onClick={() => setAbMode('overlay')}>
+              Overlay A/B
+            </button>
           </div>
-          <button 
-            onClick={() => alert('Exporting mastered 24-bit WAV file with applied chain & metadata...')}
-            className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium px-4 py-2 rounded-xl text-sm shadow-lg shadow-emerald-600/20 flex items-center space-x-2 transition-all"
+
+          {/* Workspace Mode Switcher */}
+          <div className="segmented" role="group" aria-label="Режимы рабочего стола">
+            <button className={`seg-btn ${workspaceMode === 'overview' ? 'active' : ''}`} onClick={() => setWorkspaceMode('overview')}>
+              Общий вид
+            </button>
+            <button className={`seg-btn ${workspaceMode === 'compact' ? 'active' : ''}`} onClick={() => setWorkspaceMode('compact')}>
+              Сокращенный
+            </button>
+            <button className={`seg-btn ${workspaceMode === 'enlarged' ? 'active' : ''}`} onClick={() => setWorkspaceMode('enlarged')}>
+              Увеличенный
+            </button>
+            <button className={`seg-btn ${workspaceMode === 'eq' ? 'active' : ''}`} onClick={() => setWorkspaceMode('eq')}>
+              Эквалайзер
+            </button>
+            <button className={`seg-btn ${workspaceMode === 'presets' ? 'active' : ''}`} onClick={() => setWorkspaceMode('presets')}>
+              Пресеты
+            </button>
+            <button className={`seg-btn ${workspaceMode === 'batch' ? 'active' : ''}`} onClick={() => setWorkspaceMode('batch')}>
+              Группа и Теги
+            </button>
+          </div>
+
+          {/* Audio Upload & Test Signal */}
+          <input id="audio-upload-input" type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
+          <button onClick={() => document.getElementById('audio-upload-input')?.click()} className="btn" title="Загрузить трек">
+            <Upload size={13} />
+            <span className="max-w-[100px] truncate">{audioFile ? audioFile.name : 'Загрузить'}</span>
+          </button>
+          <button onClick={startDemoSignal} className="btn" title="Запустить встроенный тестовый сигнал">
+            <Radio size={13} />
+            <span>Тест-сигнал</span>
+          </button>
+
+          {/* Export WAV */}
+          <button onClick={handleExportSingle} disabled={isExportingSingle} className="btn" title="Экспорт обработанного трека WAV">
+            {isExportingSingle ? <RefreshCw size={13} className="animate-spin" /> : <Download size={13} />}
+            <span>Экспорт</span>
+          </button>
+
+          {/* Day / Night Theme Toggle */}
+          <button
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="btn btn-icon"
+            title={theme === 'dark' ? 'Переключить на дневную тему' : 'Переключить на ночную тему'}
           >
-            <Download className="w-4 h-4" />
-            <span>Export Master</span>
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 p-6 max-w-7xl mx-auto w-full space-y-6">
-        
-        {/* TAB 1: STUDIO MASTERING CHAIN */}
-        {activeTab === 'studio' && (
-          <div className="space-y-6">
-            {/* Top Bar: File Load & Playback & Presets */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* File Uploader */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 flex flex-col justify-between shadow-xl">
+      {/* ===================================================================
+          TRANSPORT & TRACK SEEK BAR
+         =================================================================== */}
+      <section className="surface-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className={`status-dot ${isPlaying ? '' : audioSourceType === 'none' ? 'idle' : 'paused'}`} />
+          <Music size={14} style={{ color: 'var(--accent)' }} />
+          <span className="text-xs font-semibold truncate max-w-[240px]" style={{ color: 'var(--text-primary)' }}>
+            {audioName}
+          </span>
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded-md" style={{ background: 'var(--bg-surface-2)', color: 'var(--text-secondary)' }}>
+            {abMode === 'original' ? 'ЗВУК: ORIGINAL' : 'ЗВУК: MASTER DSP'}
+          </span>
+        </div>
+
+        <div className="flex-1 flex items-center gap-3 min-w-[200px]">
+          <span className="text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>{formatTime(currentTime)}</span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 100}
+            step={0.1}
+            value={currentTime}
+            onChange={(e) => handleSeek(parseFloat(e.target.value))}
+            disabled={audioSourceType !== 'file'}
+            className="flex-1 h-1.5 rounded-lg cursor-pointer"
+            style={{ accentColor: 'var(--accent)' }}
+          />
+          <span className="text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>{formatTime(duration)}</span>
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>
+          <span>LUFS: <strong style={{ color: metrics.hasSignal ? 'var(--success)' : 'var(--text-muted)' }}>{metrics.hasSignal ? metrics.lufsIntegrated : 'Нет сигнала'}</strong></span>
+          <span>TP: <strong style={{ color: metrics.hasSignal ? 'var(--warning)' : 'var(--text-muted)' }}>{metrics.hasSignal ? `${metrics.truePeakDb} dB` : '—'}</strong></span>
+        </div>
+      </section>
+
+      {/* ===================================================================
+          MAIN WORKSPACE + RIGHT MASTER VOLUME FADER
+         =================================================================== */}
+      <div className="flex gap-3 flex-1 items-start">
+        {/* Left/Main Workspace Area */}
+        <div className="flex-1 min-w-0">
+
+          {/* MODE 1: OVERVIEW (All 10 indicators + controls, sized cleanly) */}
+          {workspaceMode === 'overview' && (
+            <div className="indicators-grid-overview">
+              {toolOrder.map((toolId, idx) => {
+                const meta = TOOL_META[toolId];
+                const isActive = toolId === 'lufs' ? true : (chain[toolId] as { active: boolean }).active;
+                const isBypass = toolId === 'lufs' ? false : (chain[toolId] as { bypass: boolean }).bypass;
+                return (
+                  <article key={toolId} className="indicator-card" data-module={toolId}>
+                    <div className="card-header">
+                      <div className="card-title-wrap">
+                        <div className="card-badge">{meta.num}</div>
+                        <div className="min-w-0">
+                          <div className="card-title">{meta.title}</div>
+                          <div className="card-subtitle">{meta.subtitle}</div>
+                        </div>
+                      </div>
+                      <div className="card-actions">
+                        <span className="metric-pill">{getToolMetricLabel(toolId)}</span>
+                        <button
+                          onClick={() => {
+                            setEnlargedTool(toolId);
+                            setWorkspaceMode('enlarged');
+                          }}
+                          className="code-btn"
+                          title="Увеличить и настроить"
+                        >
+                          <Maximize2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <IndicatorVisual toolId={toolId} chain={chain} metrics={metrics} size="normal" />
+
+                    <div className="card-footer">
+                      <div className="flex items-center gap-1">
+                        {meta.hasBypass && (
+                          <>
+                            <button
+                              onClick={() =>
+                                setChain((prev) => ({
+                                  ...prev,
+                                  [toolId]: { ...prev[toolId], active: !isActive },
+                                }))
+                              }
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer"
+                              style={{
+                                background: isActive ? 'rgba(16,185,129,0.16)' : 'rgba(148,163,184,0.14)',
+                                color: isActive ? 'var(--success)' : 'var(--text-muted)',
+                              }}
+                            >
+                              {isActive ? 'ON' : 'OFF'}
+                            </button>
+                            <button
+                              onClick={() =>
+                                setChain((prev) => ({
+                                  ...prev,
+                                  [toolId]: { ...prev[toolId], bypass: !isBypass },
+                                }))
+                              }
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer"
+                              style={{
+                                background: isBypass ? 'rgba(245,158,11,0.18)' : 'transparent',
+                                color: isBypass ? 'var(--warning)' : 'var(--text-muted)',
+                                border: '1px solid var(--border)',
+                              }}
+                            >
+                              BYP
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => moveToolInOrder(idx, -1)} className="code-btn" style={{ width: 20, height: 20 }} title="Выше в цепи">
+                          <ArrowUp size={10} />
+                        </button>
+                        <button onClick={() => moveToolInOrder(idx, 1)} className="code-btn" style={{ width: 20, height: 20 }} title="Ниже в цепи">
+                          <ArrowDown size={10} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* MODE 2: COMPACT VIEW (All 10 minified live SVG indicators fitting on one screen) */}
+          {workspaceMode === 'compact' && (
+            <div className="space-y-3">
+              <div className="surface-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider flex items-center space-x-2">
-                      <Music className="w-4 h-4 text-violet-400" />
-                      <span>Audio Source</span>
-                    </h3>
-                    <span className="text-xs px-2 py-0.5 rounded bg-violet-500/10 text-violet-400 font-mono">
-                      {audioFile ? 'Loaded' : 'Ready'}
-                    </span>
-                  </div>
-                  <p className="text-sm font-medium text-white truncate mb-2">{audioName}</p>
+                  <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Сокращенный компактный вид
+                  </h2>
+                  <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    Уменьшенные живые копии всех 10 индикаторов на одном экране. Нажмите на любой для увеличения.
+                  </p>
                 </div>
-                <div className="flex items-center space-x-3 mt-4">
-                  <label className="flex-1 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 text-violet-300 px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer flex items-center justify-center space-x-2 transition-all">
-                    <Upload className="w-4 h-4" />
-                    <span>Upload Track</span>
-                    <input type="file" accept="audio/*" onChange={handleFileUpload} className="hidden" />
-                  </label>
-                  {audioFile && (
-                    <button 
-                      onClick={togglePlay}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center"
-                    >
-                      {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-                    </button>
-                  )}
+                <div className="flex items-center gap-2">
+                  <select
+                    value={activeComplexId}
+                    onChange={(e) => {
+                      const p = complexPresets.find((x) => x.id === e.target.value);
+                      if (p) applyComplexPreset(p);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium outline-none"
+                    style={{
+                      background: 'var(--bg-surface-2)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {complexPresets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Пресет: {p.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              {/* Presets Bar */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 lg:col-span-2 shadow-xl flex flex-col justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3 flex items-center space-x-2">
-                    <Sparkles className="w-4 h-4 text-amber-400" />
-                    <span>Mastering Presets</span>
-                  </h3>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
-                    {Object.entries(PRESETS).map(([key, preset]) => (
-                      <button
-                        key={key}
-                        onClick={() => applyPreset(key)}
-                        className={`p-2.5 rounded-xl text-left border text-xs transition-all flex flex-col justify-between ${selectedPreset === key ? 'bg-violet-600/20 border-violet-500 text-white shadow-lg shadow-violet-600/10' : 'bg-slate-950/40 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'}`}
+              <div className="indicators-grid-compact">
+                {toolOrder.map((toolId) => {
+                  const meta = TOOL_META[toolId];
+                  const isActive = toolId === 'lufs' ? true : (chain[toolId] as { active: boolean }).active;
+                  return (
+                    <article
+                      key={toolId}
+                      className="indicator-card cursor-pointer"
+                      data-module={toolId}
+                      onClick={() => {
+                        setEnlargedTool(toolId);
+                        setWorkspaceMode('enlarged');
+                      }}
+                    >
+                      <div className="card-header">
+                        <div className="card-title-wrap">
+                          <div className="card-badge">{meta.num}</div>
+                          <div className="card-title">{meta.title}</div>
+                        </div>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (toolId === 'lufs') return;
+                            setChain((prev) => ({
+                              ...prev,
+                              [toolId]: { ...prev[toolId], active: !isActive },
+                            }));
+                          }}
+                          className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                          style={{ background: isActive ? 'var(--success)' : 'var(--text-muted)' }}
+                          title={isActive ? 'Включен' : 'Выключен'}
+                        />
+                      </div>
+
+                      <IndicatorVisual toolId={toolId} chain={chain} metrics={metrics} size="compact" />
+
+                      <div className="card-footer">
+                        <span className="font-bold" style={{ color: meta.color }}>
+                          {getToolMetricLabel(toolId)}
+                        </span>
+                        <span className="flex items-center gap-0.5 text-[10px]">
+                          <Maximize2 size={10} />
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* MODE 3: ENLARGED VIEW (Large indicator + Full DSP Controls + Module Switcher) */}
+          {workspaceMode === 'enlarged' && (
+            <div className="space-y-3">
+              {/* Quick selector bar for all 10 tools */}
+              <div className="surface-panel p-2 flex flex-wrap gap-1.5">
+                {toolOrder.map((tId) => {
+                  const m = TOOL_META[tId];
+                  const selected = enlargedTool === tId;
+                  return (
+                    <button
+                      key={tId}
+                      onClick={() => setEnlargedTool(tId)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
+                      style={{
+                        background: selected ? `${m.color}22` : 'var(--bg-surface-2)',
+                        border: `1px solid ${selected ? m.color : 'var(--border)'}`,
+                        color: selected ? m.color : 'var(--text-secondary)',
+                      }}
+                    >
+                      <span className="font-mono text-[10px]">{m.num}</span>
+                      <span>{m.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                {/* Enlarged Live Indicator */}
+                <div className="lg:col-span-7 indicator-card p-4" data-module={enlargedTool}>
+                  <div className="card-header">
+                    <div className="card-title-wrap">
+                      <div className="card-badge">{TOOL_META[enlargedTool].num}</div>
+                      <div>
+                        <div className="card-title text-base">{TOOL_META[enlargedTool].title}</div>
+                        <div className="card-subtitle">{TOOL_META[enlargedTool].subtitle}</div>
+                      </div>
+                    </div>
+                    <div className="card-actions">
+                      <span className="metric-pill text-xs">{getToolMetricLabel(enlargedTool)}</span>
+                      <button onClick={() => setWorkspaceMode('overview')} className="btn" title="Вернуться к общему виду">
+                        <Minimize2 size={13} />
+                        <span>Общий вид</span>
+                      </button>
+                    </div>
+                  </div>
+                  <IndicatorVisual toolId={enlargedTool} chain={chain} metrics={metrics} size="enlarged" />
+                  <div className="card-footer">
+                    <div className="legend">
+                      <span className="legend-item"><span className="swatch-orig" />Original</span>
+                      <span className="legend-item"><span className="swatch-new" />Mastered</span>
+                    </div>
+                    <span>{metrics.hasSignal ? `Peak: ${metrics.truePeakDb} dBTP · LUFS: ${metrics.lufsMomentary}` : 'Нет сигнала'}</span>
+                  </div>
+                </div>
+
+                {/* Detailed DSP Parameters + 10 Individual Presets */}
+                <div className="lg:col-span-5 surface-panel p-4">
+                  <ToolControls
+                    toolId={enlargedTool}
+                    chain={chain}
+                    onChangeChain={setChain}
+                    individualPresets={individualPresets}
+                    onApplyPreset={applyIndividualPreset}
+                    onSavePreset={saveIndividualPreset}
+                    onRenamePreset={(id, name) =>
+                      setIndividualPresets((prev) => prev.map((p) => (p.id === id ? { ...p, name } : p)))
+                    }
+                    onDeletePreset={(id) =>
+                      setIndividualPresets((prev) => prev.filter((p) => p.id !== id))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODE 4: EQ WORKBENCH */}
+          {workspaceMode === 'eq' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div className="lg:col-span-7 indicator-card p-4" data-module="eq">
+                <div className="card-header">
+                  <div className="card-title-wrap">
+                    <div className="card-badge">01</div>
+                    <div>
+                      <div className="card-title text-base">Настройка эквалайзера и спектра</div>
+                      <div className="card-subtitle">Сравнение спектра Original vs Master в реальном времени</div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setChain({ ...chain, eq: { ...chain.eq, active: !chain.eq.active } })}
+                    className="btn"
+                    style={{
+                      borderColor: chain.eq.active ? 'var(--success)' : 'var(--border)',
+                      color: chain.eq.active ? 'var(--success)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Power size={13} />
+                    <span>{chain.eq.active ? 'EQ ON' : 'EQ OFF'}</span>
+                  </button>
+                </div>
+
+                <IndicatorVisual toolId="eq" chain={chain} metrics={metrics} size="enlarged" />
+
+                {/* 5-Band Vertical Faders */}
+                <div className="grid grid-cols-5 gap-2 pt-2">
+                  {[
+                    { label: 'Sub 80Hz', key: 'sub' },
+                    { label: 'Low 250Hz', key: 'low' },
+                    { label: 'Mid 1.2k', key: 'mid' },
+                    { label: 'High 5k', key: 'high' },
+                    { label: 'Air 12k', key: 'air' },
+                  ].map((band) => {
+                    const val = (chain.eq as any)[band.key] as number;
+                    return (
+                      <div key={band.key} className="surface-sub p-2.5 flex flex-col items-center gap-2">
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                          {band.label}
+                        </span>
+                        <input
+                          type="range"
+                          min={-12}
+                          max={12}
+                          step={0.5}
+                          value={val}
+                          onChange={(e) =>
+                            setChain({
+                              ...chain,
+                              eq: { ...chain.eq, [band.key]: parseFloat(e.target.value) },
+                            })
+                          }
+                          className="h-28 cursor-pointer [writing-mode:vertical-lr] [direction:rtl]"
+                          style={{ accentColor: '#38BDF8' }}
+                        />
+                        <span className="text-xs font-mono font-bold" style={{ color: 'var(--accent)' }}>
+                          {val > 0 ? `+${val}` : val} dB
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 surface-panel p-4">
+                <ToolControls
+                  toolId="eq"
+                  chain={chain}
+                  onChangeChain={setChain}
+                  individualPresets={individualPresets}
+                  onApplyPreset={applyIndividualPreset}
+                  onSavePreset={saveIndividualPreset}
+                  onRenamePreset={(id, name) =>
+                    setIndividualPresets((prev) => prev.map((p) => (p.id === id ? { ...p, name } : p)))
+                  }
+                  onDeletePreset={(id) =>
+                    setIndividualPresets((prev) => prev.filter((p) => p.id !== id))
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {/* MODE 5: PRESETS MANAGER (10 Complex Presets + 100 Individual Presets) */}
+          {workspaceMode === 'presets' && (
+            <div className="space-y-4">
+              <div className="surface-panel p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+                      <Sparkles size={16} style={{ color: 'var(--warning)' }} />
+                      <span>Комплексные мастеринг-пресеты ({complexPresets.length})</span>
+                    </h2>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Восстанавливают порядок всех 10 инструментов, параметры и состояния ON / OFF.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newComplexName}
+                      onChange={(e) => setNewComplexName(e.target.value)}
+                      placeholder="Имя нового комплексного пресета..."
+                      className="px-3 py-1.5 rounded-lg text-xs outline-none"
+                      style={{
+                        background: 'var(--bg-surface-2)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                    <button onClick={saveComplexPreset} className="btn btn-primary">
+                      <Check size={13} />
+                      <span>Сохранить цепь</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  {complexPresets.map((preset) => {
+                    const isSelected = activeComplexId === preset.id;
+                    return (
+                      <div
+                        key={preset.id}
+                        className="surface-sub p-3 flex flex-col justify-between gap-2.5"
+                        style={{
+                          borderColor: isSelected ? 'var(--accent)' : 'var(--border)',
+                          boxShadow: isSelected ? '0 0 0 1px var(--accent)' : 'none',
+                        }}
                       >
-                        <span className="font-semibold">{preset.name}</span>
-                        <span className="text-[10px] text-slate-500 truncate mt-1">{preset.description}</span>
+                        <div>
+                          <div className="flex items-center justify-between gap-1">
+                            {editingComplexId === preset.id ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  if (editingComplexName.trim()) {
+                                    setComplexPresets((prev) =>
+                                      prev.map((p) =>
+                                        p.id === preset.id ? { ...p, name: editingComplexName.trim() } : p
+                                      )
+                                    );
+                                  }
+                                  setEditingComplexId(null);
+                                }}
+                                className="flex items-center gap-1 w-full"
+                              >
+                                <input
+                                  value={editingComplexName}
+                                  onChange={(e) => setEditingComplexName(e.target.value)}
+                                  className="w-full px-1.5 py-0.5 text-xs rounded outline-none"
+                                  style={{ background: 'var(--bg-surface)', color: 'var(--text-primary)', border: '1px solid var(--accent)' }}
+                                  autoFocus
+                                />
+                                <button type="submit" className="text-emerald-500">
+                                  <Check size={12} />
+                                </button>
+                              </form>
+                            ) : (
+                              <>
+                                <h3 className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                                  {preset.name}
+                                </h3>
+                                {preset.isCustom && (
+                                  <div className="flex items-center gap-1 flex-shrink-0">
+                                    <button
+                                      onClick={() => {
+                                        setEditingComplexId(preset.id);
+                                        setEditingComplexName(preset.name);
+                                      }}
+                                      className="text-[11px] opacity-60 hover:opacity-100"
+                                      title="Переименовать"
+                                    >
+                                      ✎
+                                    </button>
+                                    <button
+                                      onClick={() =>
+                                        setComplexPresets((prev) => prev.filter((p) => p.id !== preset.id))
+                                      }
+                                      className="text-rose-500 opacity-70 hover:opacity-100"
+                                      title="Удалить"
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                          <p className="text-[10px] mt-1 line-clamp-2" style={{ color: 'var(--text-secondary)' }}>
+                            {preset.description}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => applyComplexPreset(preset)}
+                          className={`btn w-full justify-center ${isSelected ? 'btn-primary' : ''}`}
+                        >
+                          {isSelected ? 'Активен' : 'Применить'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Individual Presets Library grouped by tool */}
+              <div className="surface-panel p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                    Библиотека индивидуальных пресетов ({individualPresets.length})
+                  </h2>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      onClick={() => setPresetFilterTool('all')}
+                      className={`seg-btn ${presetFilterTool === 'all' ? 'active' : ''}`}
+                      style={{ border: '1px solid var(--border)' }}
+                    >
+                      Все
+                    </button>
+                    {DEFAULT_TOOL_ORDER.map((tId) => (
+                      <button
+                        key={tId}
+                        onClick={() => setPresetFilterTool(tId)}
+                        className={`seg-btn ${presetFilterTool === tId ? 'active' : ''}`}
+                        style={{ border: '1px solid var(--border)' }}
+                      >
+                        {TOOL_META[tId].title.split(' ')[0]}
                       </button>
                     ))}
                   </div>
                 </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 max-h-64 overflow-y-auto pr-1">
+                  {individualPresets
+                    .filter((p) => presetFilterTool === 'all' || p.toolId === presetFilterTool)
+                    .map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => applyIndividualPreset(p)}
+                        className="surface-sub p-2 text-left hover:opacity-90 transition-all cursor-pointer"
+                      >
+                        <div className="text-[10px] font-mono font-bold" style={{ color: TOOL_META[p.toolId].color }}>
+                          {TOOL_META[p.toolId].title}
+                        </div>
+                        <div className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                          {p.name}
+                        </div>
+                      </button>
+                    ))}
+                </div>
               </div>
             </div>
+          )}
 
-            {/* Visualizer & Meters Panel */}
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 shadow-xl space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <Eye className="w-4 h-4 text-violet-400" />
-                  <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wider">Real-Time Frequency Spectrum & Analysis</h3>
-                </div>
-                <div className="flex items-center space-x-4 text-xs font-mono">
-                  <button 
-                    onClick={() => setIsBypassed(!isBypassed)}
-                    className={`px-3 py-1 rounded-lg border font-bold transition-all ${isBypassed ? 'bg-rose-500/20 border-rose-500 text-rose-300' : 'bg-emerald-500/20 border-emerald-500 text-emerald-300'}`}
-                  >
-                    {isBypassed ? 'BYPASSED (Original)' : 'MASTERING ACTIVE'}
-                  </button>
-                </div>
-              </div>
-              <div className="relative w-full h-40 bg-slate-950 rounded-xl overflow-hidden border border-slate-800/80 flex items-center justify-center">
-                <canvas ref={spectrumCanvasRef} width={900} height={160} className="w-full h-full object-cover" />
-                {!isPlaying && (
-                  <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center text-slate-400 text-sm">
-                    Upload an audio file and hit play to view live spectrum
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Mastering Signal Chain Racks */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-              
-              {/* 1. Input & Stereo */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-bold text-violet-400 uppercase tracking-wider">1. Gain & Imager</span>
-                  <span className="text-xs font-mono text-slate-400">{inputGain} dB</span>
-                </div>
-                <div className="space-y-4">
+          {/* MODE 6: BATCH FOLDER MASTERING + TAGS & COVER ART */}
+          {workspaceMode === 'batch' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              {/* Batch Folder Mastering */}
+              <div className="lg:col-span-7 surface-panel p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: '1px solid var(--border)' }}>
                   <div>
-                    <label className="text-xs text-slate-400 block mb-1">Input Trim</label>
-                    <input 
-                      type="range" min="-12" max="12" step="0.5" value={inputGain}
-                      onChange={e => setInputGain(parseFloat(e.target.value))}
-                      className="w-full accent-violet-500 bg-slate-950 rounded-lg h-1.5"
-                    />
+                    <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+                      <FolderArchive size={16} style={{ color: 'var(--accent)' }} />
+                      <span>Автоматический мастеринг папки (Batch)</span>
+                    </h2>
+                    <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Реальный оффлайн-рендеринг всех выбранных треков через активную DSP-цепочку в WAV + ZIP.
+                    </p>
                   </div>
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Stereo Width</span>
-                      <span>{stereoWidth}%</span>
-                    </div>
-                    <input 
-                      type="range" min="50" max="200" step="1" value={stereoWidth}
-                      onChange={e => setStereoWidth(parseInt(e.target.value))}
-                      className="w-full accent-violet-500 bg-slate-950 rounded-lg h-1.5"
-                    />
+                  <div className="flex flex-wrap gap-2">
+                    <label className="btn btn-primary cursor-pointer">
+                      <Upload size={13} />
+                      <span>Выбрать файлы / папку</span>
+                      <input type="file" multiple accept="audio/*" onChange={handleBatchUpload} className="hidden" />
+                    </label>
+                    {batchFiles.length > 0 && (
+                      <button onClick={runBatchMastering} disabled={isBatchProcessing} className="btn">
+                        {isBatchProcessing ? <RefreshCw size={13} className="animate-spin" /> : <Zap size={13} />}
+                        <span>{isBatchProcessing ? 'Обработка...' : 'Мастерить всё'}</span>
+                      </button>
+                    )}
+                    {batchFiles.some((f) => f.status === 'done') && (
+                      <button onClick={downloadBatchZip} className="btn" style={{ borderColor: 'var(--success)', color: 'var(--success)' }}>
+                        <Download size={13} />
+                        <span>Скачать ZIP</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-              </div>
 
-              {/* 2. Parametric EQ */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">2. Parametric EQ</span>
-                  <span className="text-xs font-mono text-slate-400">5-Band</span>
-                </div>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Sub (80Hz):</span>
-                    <input 
-                      type="range" min="-12" max="12" step="0.5" value={eq.sub}
-                      onChange={e => setEq({ ...eq, sub: parseFloat(e.target.value) })}
-                      className="w-24 accent-blue-500 bg-slate-950 rounded-lg h-1"
-                    />
-                    <span className="font-mono w-8 text-right">{eq.sub}</span>
+                {batchFiles.length === 0 ? (
+                  <div className="surface-sub p-10 text-center space-y-2 border-dashed">
+                    <FolderArchive size={32} className="mx-auto opacity-40" />
+                    <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      Выберите аудиофайлы для групповой обработки
+                    </p>
+                    <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Поддерживаются MP3, WAV, FLAC, AAC, OGG.
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Low (250Hz):</span>
-                    <input 
-                      type="range" min="-12" max="12" step="0.5" value={eq.low}
-                      onChange={e => setEq({ ...eq, low: parseFloat(e.target.value) })}
-                      className="w-24 accent-blue-500 bg-slate-950 rounded-lg h-1"
-                    />
-                    <span className="font-mono w-8 text-right">{eq.low}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Mid (1.5k):</span>
-                    <input 
-                      type="range" min="-12" max="12" step="0.5" value={eq.mid}
-                      onChange={e => setEq({ ...eq, mid: parseFloat(e.target.value) })}
-                      className="w-24 accent-blue-500 bg-slate-950 rounded-lg h-1"
-                    />
-                    <span className="font-mono w-8 text-right">{eq.mid}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Air (12k):</span>
-                    <input 
-                      type="range" min="-12" max="12" step="0.5" value={eq.air}
-                      onChange={e => setEq({ ...eq, air: parseFloat(e.target.value) })}
-                      className="w-24 accent-blue-500 bg-slate-950 rounded-lg h-1"
-                    />
-                    <span className="font-mono w-8 text-right">{eq.air}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Harmonic Saturation */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">3. Saturation</span>
-                  <span className="text-xs font-mono text-slate-400">Warmth</span>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Drive</span>
-                      <span>{saturation.drive}%</span>
-                    </div>
-                    <input 
-                      type="range" min="0" max="100" step="1" value={saturation.drive}
-                      onChange={e => setSaturation({ ...saturation, drive: parseInt(e.target.value) })}
-                      className="w-full accent-amber-500 bg-slate-950 rounded-lg h-1.5"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Mix Blend</span>
-                      <span>{saturation.mix}%</span>
-                    </div>
-                    <input 
-                      type="range" min="0" max="100" step="1" value={saturation.mix}
-                      onChange={e => setSaturation({ ...saturation, mix: parseInt(e.target.value) })}
-                      className="w-full accent-amber-500 bg-slate-950 rounded-lg h-1.5"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 4. Dynamics Compressor */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">4. Compressor</span>
-                  <span className="text-xs font-mono text-slate-400">{compressor.ratio}:1</span>
-                </div>
-                <div className="space-y-3">
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Threshold</span>
-                      <span>{compressor.threshold} dB</span>
-                    </div>
-                    <input 
-                      type="range" min="-40" max="0" step="1" value={compressor.threshold}
-                      onChange={e => setCompressor({ ...compressor, threshold: parseFloat(e.target.value) })}
-                      className="w-full accent-emerald-500 bg-slate-950 rounded-lg h-1.5"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Ratio</span>
-                      <span>{compressor.ratio}:1</span>
-                    </div>
-                    <input 
-                      type="range" min="1" max="10" step="0.5" value={compressor.ratio}
-                      onChange={e => setCompressor({ ...compressor, ratio: parseFloat(e.target.value) })}
-                      className="w-full accent-emerald-500 bg-slate-950 rounded-lg h-1.5"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 5. Brickwall Limiter */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-xl space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <span className="text-xs font-bold text-rose-400 uppercase tracking-wider">5. Limiter</span>
-                  <span className="text-xs font-mono text-slate-400">{limiter.ceiling} dB</span>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Output Ceiling</span>
-                      <span>{limiter.ceiling} dB</span>
-                    </div>
-                    <input 
-                      type="range" min="-6" max="0" step="0.1" value={limiter.ceiling}
-                      onChange={e => setLimiter({ ceiling: parseFloat(e.target.value) })}
-                      className="w-full accent-rose-500 bg-slate-950 rounded-lg h-1.5"
-                    />
-                  </div>
-                  <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 text-[11px] text-slate-400">
-                    Prevents inter-sample clipping and guarantees pristine streaming loudness.
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: BATCH FOLDER MASTERING */}
-        {activeTab === 'batch' && (
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                  <FolderArchive className="w-5 h-5 text-violet-400" />
-                  <span>Batch Folder Mastering Suite</span>
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">Upload multiple audio files or entire album folders to master them simultaneously with current chain settings.</p>
-              </div>
-              <div className="flex space-x-3">
-                <label className="bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded-xl text-sm font-medium cursor-pointer flex items-center space-x-2 transition-all">
-                  <Upload className="w-4 h-4" />
-                  <span>Select Audio Files</span>
-                  <input type="file" multiple accept="audio/*" onChange={handleBatchUpload} className="hidden" />
-                </label>
-                {batchFiles.length > 0 && (
-                  <button 
-                    onClick={processBatch}
-                    disabled={isBatchProcessing}
-                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-5 py-2 rounded-xl text-sm font-medium flex items-center space-x-2 transition-all shadow-lg shadow-emerald-600/20"
-                  >
-                    {isBatchProcessing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-                    <span>{isBatchProcessing ? 'Mastering Batch...' : 'Master All Files'}</span>
-                  </button>
-                )}
-                {batchFiles.some(f => f.status === 'done') && (
-                  <button 
-                    onClick={downloadBatchZip}
-                    className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium flex items-center space-x-2 transition-all shadow-lg shadow-blue-600/20"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download ZIP</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {batchFiles.length === 0 ? (
-              <div className="border-2 border-dashed border-slate-800 rounded-2xl p-12 text-center flex flex-col items-center justify-center space-y-3">
-                <FolderArchive className="w-12 h-12 text-slate-600" />
-                <p className="text-sm font-medium text-slate-300">No tracks added to batch queue yet.</p>
-                <p className="text-xs text-slate-500">Upload WAV, FLAC, or MP3 stems to process your EP or Album.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {batchFiles.map((item, index) => (
-                  <div key={index} className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <Music className="w-5 h-5 text-violet-400" />
-                      <div>
-                        <p className="text-sm font-medium text-white">{item.file.name}</p>
-                        <p className="text-xs text-slate-500">{(item.file.size / (1024 * 1024)).toFixed(2)} MB</p>
+                ) : (
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {batchFiles.map((item, idx) => (
+                      <div key={idx} className="surface-sub px-3 py-2.5 flex items-center justify-between">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Music size={14} style={{ color: 'var(--accent)' }} />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                              {item.file.name}
+                            </p>
+                            <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                              {(item.file.size / (1024 * 1024)).toFixed(2)} MB
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-mono font-bold" style={{
+                          color:
+                            item.status === 'done'
+                              ? 'var(--success)'
+                              : item.status === 'processing'
+                              ? 'var(--warning)'
+                              : item.status === 'error'
+                              ? 'var(--danger)'
+                              : 'var(--text-secondary)',
+                        }}>
+                          {item.status === 'pending' && 'В очереди'}
+                          {item.status === 'processing' && 'Рендеринг...'}
+                          {item.status === 'done' && 'Готово (WAV)'}
+                          {item.status === 'error' && 'Ошибка'}
+                        </span>
                       </div>
-                    </div>
-                    <div className="flex items-center space-x-4">
-                      {item.status === 'pending' && <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400">Pending</span>}
-                      {item.status === 'processing' && <span className="text-xs px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 flex items-center space-x-1"><RefreshCw className="w-3 h-3 animate-spin"/><span>Processing...</span></span>}
-                      {item.status === 'done' && <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center space-x-1"><CheckCircle2 className="w-3 h-3"/><span>Mastered</span></span>}
-                    </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
-            )}
-          </div>
-        )}
 
-        {/* TAB 3: METADATA & COVER ART */}
-        {activeTab === 'metadata' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* ID3 Tags Editor */}
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-5">
-              <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                <Sliders className="w-5 h-5 text-violet-400" />
-                <span>ID3 Tags & Release Metadata</span>
-              </h2>
-              <div className="space-y-4">
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Track Title</label>
-                  <input 
-                    type="text" value={metadata.title}
-                    onChange={e => setMetadata({ ...metadata, title: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Artist / Producer</label>
-                  <input 
-                    type="text" value={metadata.artist}
-                    onChange={e => setMetadata({ ...metadata, artist: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 block mb-1">Album / EP Name</label>
-                  <input 
-                    type="text" value={metadata.album}
-                    onChange={e => setMetadata({ ...metadata, album: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs text-slate-400 block mb-1">Genre</label>
-                    <input 
-                      type="text" value={metadata.genre}
-                      onChange={e => setMetadata({ ...metadata, genre: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400 block mb-1">Release Year</label>
-                    <input 
-                      type="text" value={metadata.year}
-                      onChange={e => setMetadata({ ...metadata, year: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* AI Cover Art Generator */}
-            <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 shadow-xl space-y-5 flex flex-col justify-between">
-              <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                  <Wand2 className="w-5 h-5 text-emerald-400" />
-                  <span>AI Album Cover Art Generator</span>
+              {/* ID3 Tags & AI Cover Art */}
+              <div className="lg:col-span-5 surface-panel p-4 space-y-4">
+                <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+                  <ImageIcon size={16} style={{ color: 'var(--accent-2)' }} />
+                  <span>ID3 Теги и Обложка релиза</span>
                 </h2>
-                <div className="flex items-center space-x-4">
-                  <div className="w-32 h-32 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 flex-shrink-0 shadow-lg">
-                    <img src={coverUrl} alt="Album Cover" className="w-full h-full object-cover" />
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] block mb-1" style={{ color: 'var(--text-secondary)' }}>Название трека</label>
+                    <input
+                      value={metadata.title}
+                      onChange={(e) => setMetadata({ ...metadata, title: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                      style={{ background: 'var(--bg-surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                    />
                   </div>
-                  <div className="flex-1 space-y-3">
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Visual Art Prompt</label>
-                      <textarea 
-                        rows={3}
-                        value={coverPrompt}
-                        onChange={e => setCoverPrompt(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-violet-500 resize-none"
-                      />
+                  <div>
+                    <label className="text-[10px] block mb-1" style={{ color: 'var(--text-secondary)' }}>Исполнитель</label>
+                    <input
+                      value={metadata.artist}
+                      onChange={(e) => setMetadata({ ...metadata, artist: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                      style={{ background: 'var(--bg-surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] block mb-1" style={{ color: 'var(--text-secondary)' }}>Альбом / EP</label>
+                    <input
+                      value={metadata.album}
+                      onChange={(e) => setMetadata({ ...metadata, album: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                      style={{ background: 'var(--bg-surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] block mb-1" style={{ color: 'var(--text-secondary)' }}>Жанр / Год</label>
+                    <input
+                      value={`${metadata.genre} (${metadata.year})`}
+                      onChange={(e) => setMetadata({ ...metadata, genre: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none"
+                      style={{ background: 'var(--bg-surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
+                  <img
+                    src={coverUrl}
+                    alt="Cover"
+                    className="w-24 h-24 rounded-xl object-cover flex-shrink-0"
+                    style={{ border: '1px solid var(--border)' }}
+                  />
+                  <div className="flex-1 space-y-2">
+                    <textarea
+                      rows={2}
+                      value={coverPrompt}
+                      onChange={(e) => setCoverPrompt(e.target.value)}
+                      placeholder="Описание обложки..."
+                      className="w-full p-2 rounded-lg text-xs outline-none resize-none"
+                      style={{ background: 'var(--bg-surface-2)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+                    />
+                    <div className="flex gap-2">
+                      <button onClick={handleGenerateCover} disabled={isGeneratingCover} className="btn btn-primary flex-1 justify-center">
+                        {isGeneratingCover ? <RefreshCw size={12} className="animate-spin" /> : <Wand2 size={12} />}
+                        <span>{isGeneratingCover ? 'Генерация...' : 'AI Обложка'}</span>
+                      </button>
+                      <label className="btn cursor-pointer">
+                        <Upload size={12} />
+                        <span>Файл</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setCoverUrl(URL.createObjectURL(f));
+                          }}
+                        />
+                      </label>
                     </div>
                   </div>
                 </div>
               </div>
-              <button 
-                onClick={handleGenerateCover}
-                disabled={isGeneratingCover}
-                className="w-full bg-gradient-to-r from-violet-600 to-emerald-600 hover:from-violet-500 hover:to-emerald-500 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm shadow-lg shadow-violet-600/20 flex items-center justify-center space-x-2 transition-all"
-              >
-                {isGeneratingCover ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                <span>{isGeneratingCover ? 'Generating Artwork...' : 'Generate AI Cover Art'}</span>
-              </button>
             </div>
+          )}
+        </div>
+
+        {/* ===================================================================
+            RIGHT VERTICAL MASTER VOLUME FADER (Required by spec)
+           =================================================================== */}
+        <aside
+          className="surface-panel p-3 flex flex-col items-center justify-between gap-3 sticky top-20 flex-shrink-0"
+          style={{ width: 64, height: 'calc(100vh - 150px)', minHeight: 320, maxHeight: 540 }}
+        >
+          <div className="flex flex-col items-center gap-1">
+            <Volume2 size={16} style={{ color: 'var(--accent)' }} />
+            <span className="text-[9px] font-mono font-bold tracking-wider uppercase" style={{ color: 'var(--text-secondary)' }}>
+              Master
+            </span>
           </div>
-        )}
 
-        {/* TAB 4: AI MASTERING ENGINEER */}
-        {activeTab === 'ai' && (
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-8 shadow-xl max-w-3xl mx-auto space-y-6">
-            <div className="text-center space-y-2">
-              <div className="inline-flex bg-gradient-to-tr from-violet-600 to-emerald-500 p-3 rounded-2xl shadow-xl shadow-violet-500/30 mb-2">
-                <Sparkles className="w-8 h-8 text-white" />
-              </div>
-              <h2 className="text-2xl font-bold text-white">AI Mastering Studio Assistant</h2>
-              <p className="text-sm text-slate-400 max-w-lg mx-auto">Let our neural mastering model analyze your track characteristics and automatically configure optimal EQ curves, compression thresholds, and limiter ceilings.</p>
-            </div>
-
-            <div className="space-y-4 bg-slate-950/60 p-6 rounded-2xl border border-slate-800/80">
-              <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Target Genre / Style</label>
-                <input 
-                  type="text" value={aiGenre}
-                  onChange={e => setAiGenre(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-violet-500"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1">Track Mix Notes & Goals</label>
-                <textarea 
-                  rows={3}
-                  value={aiNotes}
-                  onChange={e => setAiNotes(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-violet-500 resize-none"
-                  placeholder="e.g. Vocals need more presence, low end is muddy..."
-                />
-              </div>
-
-              <button 
-                onClick={handleAiAdvice}
-                disabled={isAnalyzingAi}
-                className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm shadow-lg shadow-violet-600/30 flex items-center justify-center space-x-2 transition-all"
-              >
-                {isAnalyzingAi ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                <span>{isAnalyzingAi ? 'Analyzing Track & Frequencies...' : 'Optimize Chain with AI'}</span>
-              </button>
-
-              {aiSummary && (
-                <div className="mt-4 p-4 bg-violet-950/40 border border-violet-500/30 rounded-xl space-y-2">
-                  <div className="flex items-center space-x-2 text-violet-300 text-sm font-semibold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>Mastering Analysis & Applied Settings</span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{aiSummary}</p>
-                </div>
-              )}
-            </div>
+          <div className="flex-1 flex items-center justify-center w-full">
+            <input
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.01}
+              value={masterVolume}
+              onChange={(e) => setMasterVolume(parseFloat(e.target.value))}
+              className="h-full cursor-pointer [writing-mode:vertical-lr] [direction:rtl]"
+              style={{ accentColor: 'var(--accent)' }}
+              title="Master Volume"
+            />
           </div>
-        )}
 
-      </main>
+          <span className="text-[11px] font-mono font-bold" style={{ color: 'var(--text-primary)' }}>
+            {Math.round(masterVolume * 100)}%
+          </span>
+        </aside>
+      </div>
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div
+          className="fixed bottom-5 right-5 px-4 py-2.5 rounded-xl text-xs font-semibold z-50 flex items-center gap-2 shadow-xl"
+          style={{
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--accent)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <CheckCircle2 size={15} style={{ color: 'var(--success)' }} />
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }
