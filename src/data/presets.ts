@@ -64,7 +64,7 @@ export const TOOL_META: Record<ToolId, { num: string; title: string; subtitle: s
   mb: { num: '07', title: 'Multiband Comp', subtitle: '3/4-Band Dynamics', color: '#818CF8', hasBypass: true },
   reverb: { num: '08', title: 'Reverb', subtitle: 'Space & RT60', color: '#C084FC', hasBypass: true },
   dyneq: { num: '09', title: 'Dynamic EQ', subtitle: 'Resonance Taming', color: '#F472B6', hasBypass: true },
-  lufs: { num: '10', title: 'Loudness Meter', subtitle: 'LUFS / True Peak', color: '#A3E635', hasBypass: false },
+  lufs: { num: '10', title: 'Loudness Meter', subtitle: '~LUFS (RMS) / Sample Peak', color: '#A3E635', hasBypass: false },
 };
 
 export const INITIAL_CHAIN: ChainState = {

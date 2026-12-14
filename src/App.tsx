@@ -60,13 +60,98 @@ type AbMode = 'original' | 'new' | 'overlay';
 
 const STORAGE_COMPLEX_KEY = 'sonicaura_custom_complex_presets_v1';
 const STORAGE_INDIV_KEY = 'sonicaura_custom_indiv_presets_v1';
+const STORAGE_STATE_KEY = 'sonicaura_studio_state_v1';
+
+interface SavedStudioState {
+  theme: 'dark' | 'light';
+  workspaceMode: WorkspaceMode;
+  enlargedTool: ToolId;
+  abMode: AbMode;
+  masterVolume: number;
+  toolOrder: ToolId[];
+  chain: ChainState;
+  activeComplexId: string;
+}
+
+function mergeChainState(saved?: Partial<ChainState>): ChainState {
+  if (!saved || typeof saved !== 'object') return INITIAL_CHAIN;
+  return {
+    inputGain: typeof saved.inputGain === 'number' ? saved.inputGain : INITIAL_CHAIN.inputGain,
+    eq: { ...INITIAL_CHAIN.eq, ...(saved.eq || {}) },
+    comp: { ...INITIAL_CHAIN.comp, ...(saved.comp || {}) },
+    limiter: { ...INITIAL_CHAIN.limiter, ...(saved.limiter || {}) },
+    stereo: { ...INITIAL_CHAIN.stereo, ...(saved.stereo || {}) },
+    sat: { ...INITIAL_CHAIN.sat, ...(saved.sat || {}) },
+    exciter: { ...INITIAL_CHAIN.exciter, ...(saved.exciter || {}) },
+    mb: { ...INITIAL_CHAIN.mb, ...(saved.mb || {}) },
+    reverb: { ...INITIAL_CHAIN.reverb, ...(saved.reverb || {}) },
+    dyneq: { ...INITIAL_CHAIN.dyneq, ...(saved.dyneq || {}) },
+    lufs: { ...INITIAL_CHAIN.lufs, ...(saved.lufs || {}) },
+  };
+}
+
+function validateToolOrder(order: unknown): ToolId[] {
+  if (!Array.isArray(order) || order.length !== DEFAULT_TOOL_ORDER.length) {
+    return DEFAULT_TOOL_ORDER;
+  }
+  const validSet = new Set<ToolId>(DEFAULT_TOOL_ORDER);
+  const seen = new Set<ToolId>();
+  for (const item of order) {
+    if (!validSet.has(item as ToolId) || seen.has(item as ToolId)) {
+      return DEFAULT_TOOL_ORDER;
+    }
+    seen.add(item as ToolId);
+  }
+  return order as ToolId[];
+}
+
+function loadSavedStudioState(): SavedStudioState {
+  const fallback: SavedStudioState = {
+    theme: 'dark',
+    workspaceMode: 'overview',
+    enlargedTool: 'eq',
+    abMode: 'overlay',
+    masterVolume: 0.85,
+    toolOrder: DEFAULT_TOOL_ORDER,
+    chain: INITIAL_CHAIN,
+    activeComplexId: 'clean-streaming',
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_STATE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    const validModes: WorkspaceMode[] = ['overview', 'compact', 'enlarged', 'eq', 'presets', 'batch'];
+    const validAb: AbMode[] = ['original', 'new', 'overlay'];
+    return {
+      theme: parsed.theme === 'light' ? 'light' : 'dark',
+      workspaceMode: validModes.includes(parsed.workspaceMode) ? parsed.workspaceMode : fallback.workspaceMode,
+      enlargedTool: DEFAULT_TOOL_ORDER.includes(parsed.enlargedTool) ? parsed.enlargedTool : fallback.enlargedTool,
+      abMode: validAb.includes(parsed.abMode) ? parsed.abMode : fallback.abMode,
+      masterVolume:
+        typeof parsed.masterVolume === 'number' && isFinite(parsed.masterVolume)
+          ? Math.max(0, Math.min(1.5, parsed.masterVolume))
+          : fallback.masterVolume,
+      toolOrder: validateToolOrder(parsed.toolOrder),
+      chain: mergeChainState(parsed.chain),
+      activeComplexId: typeof parsed.activeComplexId === 'string' ? parsed.activeComplexId : fallback.activeComplexId,
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 export default function App() {
+  const initialSavedRef = useRef<SavedStudioState | null>(null);
+  if (!initialSavedRef.current) {
+    initialSavedRef.current = loadSavedStudioState();
+  }
+  const initialSaved = initialSavedRef.current;
+
   // Theme & Layout state
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('overview');
-  const [enlargedTool, setEnlargedTool] = useState<ToolId>('eq');
-  const [abMode, setAbMode] = useState<AbMode>('overlay');
+  const [theme, setTheme] = useState<'dark' | 'light'>(initialSaved.theme);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(initialSaved.workspaceMode);
+  const [enlargedTool, setEnlargedTool] = useState<ToolId>(initialSaved.enlargedTool);
+  const [abMode, setAbMode] = useState<AbMode>(initialSaved.abMode);
 
   // Audio playback state
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -75,11 +160,11 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
-  const [masterVolume, setMasterVolume] = useState<number>(0.85);
+  const [masterVolume, setMasterVolume] = useState<number>(initialSaved.masterVolume);
 
   // DSP Chain & Order
-  const [toolOrder, setToolOrder] = useState<ToolId[]>(DEFAULT_TOOL_ORDER);
-  const [chain, setChain] = useState<ChainState>(INITIAL_CHAIN);
+  const [toolOrder, setToolOrder] = useState<ToolId[]>(initialSaved.toolOrder);
+  const [chain, setChain] = useState<ChainState>(initialSaved.chain);
 
   // Live metrics from real Web Audio AnalyserNodes
   const [metrics, setMetrics] = useState<LiveMetrics>(EMPTY_METRICS);
@@ -103,7 +188,7 @@ export default function App() {
       return STARTER_INDIVIDUAL_PRESETS;
     }
   });
-  const [activeComplexId, setActiveComplexId] = useState<string>('clean-streaming');
+  const [activeComplexId, setActiveComplexId] = useState<string>(initialSaved.activeComplexId);
   const [newComplexName, setNewComplexName] = useState<string>('');
   const [editingComplexId, setEditingComplexId] = useState<string | null>(null);
   const [editingComplexName, setEditingComplexName] = useState<string>('');
@@ -145,12 +230,41 @@ export default function App() {
   const dryMonitorGainRef = useRef<GainNode | null>(null);
   const wetMonitorGainRef = useRef<GainNode | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
+  const postTapGainRef = useRef<GainNode | null>(null);
+  const postSplitterRef = useRef<ChannelSplitterNode | null>(null);
   const preAnalyserRef = useRef<AnalyserNode | null>(null);
   const postAnalyserRef = useRef<AnalyserNode | null>(null);
+  const leftAnalyserRef = useRef<AnalyserNode | null>(null);
+  const rightAnalyserRef = useRef<AnalyserNode | null>(null);
   const dspRef = useRef<DspNodes | null>(null);
   const rafRef = useRef<number | null>(null);
   const shortTermRef = useRef<number>(-24);
   const integratedRef = useRef<number>(-24);
+
+  // Latest state refs so rebuilding DSP graph never reads stale closures
+  const chainRef = useRef<ChainState>(chain);
+  chainRef.current = chain;
+  const abModeRef = useRef<AbMode>(abMode);
+  abModeRef.current = abMode;
+  const masterVolumeRef = useRef<number>(masterVolume);
+  masterVolumeRef.current = masterVolume;
+
+  // Persist studio state (theme, volume, order, active states, parameters, mode)
+  useEffect(() => {
+    try {
+      const payload: SavedStudioState = {
+        theme,
+        workspaceMode,
+        enlargedTool,
+        abMode,
+        masterVolume,
+        toolOrder,
+        chain,
+        activeComplexId,
+      };
+      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(payload));
+    } catch {}
+  }, [theme, workspaceMode, enlargedTool, abMode, masterVolume, toolOrder, chain, activeComplexId]);
 
   // Persist custom presets
   useEffect(() => {
@@ -201,22 +315,38 @@ export default function App() {
       preAnalyserRef.current.fftSize = 512;
       preAnalyserRef.current.smoothingTimeConstant = 0.78;
 
+      postTapGainRef.current = ctx.createGain();
+      postTapGainRef.current.channelCount = 2;
+      postTapGainRef.current.channelCountMode = 'explicit';
+
       postAnalyserRef.current = ctx.createAnalyser();
       postAnalyserRef.current.fftSize = 512;
       postAnalyserRef.current.smoothingTimeConstant = 0.78;
 
+      postSplitterRef.current = ctx.createChannelSplitter(2);
+      leftAnalyserRef.current = ctx.createAnalyser();
+      leftAnalyserRef.current.fftSize = 512;
+      rightAnalyserRef.current = ctx.createAnalyser();
+      rightAnalyserRef.current.fftSize = 512;
+
       dryMonitorGainRef.current = ctx.createGain();
       wetMonitorGainRef.current = ctx.createGain();
       masterGainRef.current = ctx.createGain();
-      masterGainRef.current.gain.value = masterVolume;
+      masterGainRef.current.gain.value = masterVolumeRef.current;
 
       // Initial A/B gains
-      dryMonitorGainRef.current.gain.value = abMode === 'original' ? 1 : 0;
-      wetMonitorGainRef.current.gain.value = abMode === 'original' ? 0 : 1;
+      dryMonitorGainRef.current.gain.value = abModeRef.current === 'original' ? 1 : 0;
+      wetMonitorGainRef.current.gain.value = abModeRef.current === 'original' ? 0 : 1;
 
       preGainRef.current.connect(preAnalyserRef.current);
       preGainRef.current.connect(dryMonitorGainRef.current);
       dryMonitorGainRef.current.connect(masterGainRef.current);
+      wetMonitorGainRef.current.connect(masterGainRef.current);
+
+      postTapGainRef.current.connect(postAnalyserRef.current);
+      postTapGainRef.current.connect(postSplitterRef.current);
+      postSplitterRef.current.connect(leftAnalyserRef.current, 0);
+      postSplitterRef.current.connect(rightAnalyserRef.current, 1);
 
       masterGainRef.current.connect(ctx.destination);
     }
@@ -229,12 +359,11 @@ export default function App() {
       } catch {}
     }
 
-    const dsp = buildDspGraph(ctx, toolOrder, chain);
+    const dsp = buildDspGraph(ctx, toolOrder, chainRef.current);
     dspRef.current = dsp;
     preGainRef.current.connect(dsp.input);
-    dsp.output.connect(postAnalyserRef.current!);
+    dsp.output.connect(postTapGainRef.current!);
     dsp.output.connect(wetMonitorGainRef.current!);
-    wetMonitorGainRef.current!.connect(masterGainRef.current!);
 
     return ctx;
   }, [toolOrder]); // Rebuilds only when toolOrder changes
@@ -260,7 +389,7 @@ export default function App() {
     }
   }, [masterVolume]);
 
-  // Real-time audio metrics loop
+  // Real-time audio metrics + Dynamic EQ envelope loop
   useEffect(() => {
     const tick = () => {
       rafRef.current = requestAnimationFrame(tick);
@@ -270,11 +399,15 @@ export default function App() {
         postAnalyserRef.current &&
         dspRef.current
       ) {
+        dspRef.current.updateDynamicEq(chainRef.current);
         const next = computeRealMetrics(
           preAnalyserRef.current,
           postAnalyserRef.current,
+          leftAnalyserRef.current,
+          rightAnalyserRef.current,
           dspRef.current.compNode,
           dspRef.current.limiterNode,
+          dspRef.current.getDynEqGainDb(),
           shortTermRef.current,
           integratedRef.current
         );
@@ -473,7 +606,7 @@ export default function App() {
     showToast(`Пресет "${name}" добавлен для ${TOOL_META[toolId].title}`);
   };
 
-  // Export single mastered WAV
+  // Export single mastered WAV (identical DSP chain + Master Volume as live playback)
   const handleExportSingle = async () => {
     if (!audioFile) {
       showToast('Загрузите аудиофайл (MP3/WAV) для экспорта');
@@ -481,7 +614,7 @@ export default function App() {
     }
     setIsExportingSingle(true);
     try {
-      const wavBlob = await renderFileOffline(audioFile, toolOrder, chain);
+      const wavBlob = await renderFileOffline(audioFile, toolOrder, chain, masterVolume);
       const url = URL.createObjectURL(wavBlob);
       const a = document.createElement('a');
       a.href = url;
@@ -512,7 +645,7 @@ export default function App() {
         prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
       );
       try {
-        const blob = await renderFileOffline(batchFiles[i].file, toolOrder, chain);
+        const blob = await renderFileOffline(batchFiles[i].file, toolOrder, chain, masterVolume);
         setBatchFiles((prev) =>
           prev.map((item, idx) => (idx === i ? { ...item, status: 'done', blob } : item))
         );
@@ -583,7 +716,7 @@ export default function App() {
       case 'comp':
         return metrics.hasSignal ? `${metrics.compGrDb.toFixed(1)} dB GR` : 'Нет сигнала';
       case 'limiter':
-        return `${chain.limiter.ceiling.toFixed(1)} dBTP`;
+        return `${chain.limiter.ceiling.toFixed(1)} dBFS`;
       case 'stereo':
         return metrics.hasSignal ? `${chain.stereo.width}% · ${metrics.correlation}` : `${chain.stereo.width}%`;
       case 'sat':
@@ -595,9 +728,11 @@ export default function App() {
       case 'reverb':
         return `RT60 ${chain.reverb.rt60}s`;
       case 'dyneq':
-        return `${chain.dyneq.freq} Hz`;
+        return metrics.hasSignal
+          ? `${chain.dyneq.freq} Hz · ${metrics.dynEqGainDb.toFixed(1)} dB`
+          : `${chain.dyneq.freq} Hz`;
       case 'lufs':
-        return metrics.hasSignal ? `${metrics.lufsIntegrated} LUFS` : 'Нет сигнала';
+        return metrics.hasSignal ? `~${metrics.lufsIntegrated} LUFS` : 'Нет сигнала';
     }
   };
 
@@ -617,7 +752,7 @@ export default function App() {
             <h1>Mastering Studio</h1>
             <span>
               {activeComplexPreset ? activeComplexPreset.name : 'Custom Chain'} ·{' '}
-              {metrics.hasSignal ? `${metrics.lufsIntegrated} LUFS` : 'Нет сигнала'}
+              {metrics.hasSignal ? `~${metrics.lufsIntegrated} LUFS` : 'Нет сигнала'}
             </span>
           </div>
         </div>
@@ -727,8 +862,12 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-3 text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>
-          <span>LUFS: <strong style={{ color: metrics.hasSignal ? 'var(--success)' : 'var(--text-muted)' }}>{metrics.hasSignal ? metrics.lufsIntegrated : 'Нет сигнала'}</strong></span>
-          <span>TP: <strong style={{ color: metrics.hasSignal ? 'var(--warning)' : 'var(--text-muted)' }}>{metrics.hasSignal ? `${metrics.truePeakDb} dB` : '—'}</strong></span>
+          <span title="Приближённая оценка громкости по RMS (не сертифицированный BS.1770 K-weighted)">
+            ~LUFS: <strong style={{ color: metrics.hasSignal ? 'var(--success)' : 'var(--text-muted)' }}>{metrics.hasSignal ? metrics.lufsIntegrated : 'Нет сигнала'}</strong>
+          </span>
+          <span title="Sample Peak по временным отсчётам (без 4x oversampling True Peak)">
+            Sample Peak: <strong style={{ color: metrics.hasSignal ? 'var(--warning)' : 'var(--text-muted)' }}>{metrics.hasSignal ? `${metrics.truePeakDb} dBFS` : '—'}</strong>
+          </span>
         </div>
       </section>
 
@@ -963,7 +1102,7 @@ export default function App() {
                       <span className="legend-item"><span className="swatch-orig" />Original</span>
                       <span className="legend-item"><span className="swatch-new" />Mastered</span>
                     </div>
-                    <span>{metrics.hasSignal ? `Peak: ${metrics.truePeakDb} dBTP · LUFS: ${metrics.lufsMomentary}` : 'Нет сигнала'}</span>
+                    <span>{metrics.hasSignal ? `Sample Peak: ${metrics.truePeakDb} dBFS · ~LUFS: ${metrics.lufsMomentary}` : 'Нет сигнала'}</span>
                   </div>
                 </div>
 

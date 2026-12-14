@@ -163,7 +163,7 @@ export const ToolControls: React.FC<ToolControlsProps> = ({
 
         {toolId === 'limiter' && (
           <>
-            {sliderRow('Ceiling', chain.limiter.ceiling, -6, -0.1, 0.1, 'dBTP', (v) =>
+            {sliderRow('Ceiling (Sample)', chain.limiter.ceiling, -6, -0.1, 0.1, 'dBFS', (v) =>
               onChangeChain({ ...chain, limiter: { ...chain.limiter, ceiling: v } })
             )}
             {sliderRow('Input Drive / Gain', chain.limiter.gain, 0, 12, 0.5, 'dB', (v) =>
@@ -249,7 +249,7 @@ export const ToolControls: React.FC<ToolControlsProps> = ({
 
         {toolId === 'lufs' && (
           <>
-            {sliderRow('Target Loudness', chain.lufs.targetLufs, -24, -6, 0.5, 'LUFS', (v) =>
+            {sliderRow('Target Loudness (~)', chain.lufs.targetLufs, -24, -6, 0.5, '~LUFS', (v) =>
               onChangeChain({ ...chain, lufs: { ...chain.lufs, targetLufs: v } })
             )}
           </>

@@ -149,7 +149,7 @@ export const IndicatorVisual: React.FC<IndicatorVisualProps> = ({
           <svg viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
             <line x1="30" y1={ceilY} x2="330" y2={ceilY} stroke="var(--danger)" strokeWidth="1.6" strokeDasharray="5 3" />
             <text x="218" y={Math.max(16, ceilY - 6)} fill="var(--danger)" fontFamily="ui-monospace, monospace" fontSize="9.5" fontWeight="700">
-              CEILING {chain.limiter.ceiling.toFixed(1)} dBTP
+              CEILING {chain.limiter.ceiling.toFixed(1)} dBFS
             </text>
             <g fill="rgba(148,163,184,0.14)">
               <rect x="65" y="24" width="32" height="148" rx="6" />
@@ -307,7 +307,8 @@ export const IndicatorVisual: React.FC<IndicatorVisualProps> = ({
       case 'dyneq': {
         const freqNorm = Math.max(0.1, Math.min(0.9, Math.log10(chain.dyneq.freq / 40) / 2.7));
         const cx = 20 + freqNorm * 320;
-        const cutPx = isToolActive && hasSignal ? Math.abs(chain.dyneq.cut) * 8 * (0.4 + metrics.mid) : Math.abs(chain.dyneq.cut) * 4;
+        const activeCut = isToolActive && hasSignal ? Math.abs(metrics.dynEqGainDb) : 0;
+        const cutPx = activeCut * 12;
         return (
           <svg viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
             <g stroke="var(--grid-line)" strokeWidth="1">
@@ -320,8 +321,8 @@ export const IndicatorVisual: React.FC<IndicatorVisualProps> = ({
               <path d={`M20 100 L${Math.max(30, cx - 50)} 100 Q${cx} ${100 + cutPx}, ${Math.min(330, cx + 50)} 100 L340 100`} fill="none" stroke="#F472B6" strokeWidth="2.6" strokeLinecap="round" />
               <circle cx={cx} cy={100 + cutPx * 0.5} r="5" fill="var(--bg-surface)" stroke="#F472B6" strokeWidth="2" />
             </g>
-            <text x={Math.max(24, Math.min(280, cx - 25))} y="178" fill="var(--text-muted)" fontFamily="ui-monospace, monospace" fontSize="9.5">
-              {chain.dyneq.freq}Hz ({chain.dyneq.cut} dB)
+            <text x={Math.max(24, Math.min(250, cx - 35))} y="178" fill="var(--text-muted)" fontFamily="ui-monospace, monospace" fontSize="9.5">
+              {hasSignal ? `${chain.dyneq.freq}Hz (Gain: ${metrics.dynEqGainDb.toFixed(1)} dB)` : `${chain.dyneq.freq}Hz · Нет сигнала`}
             </text>
           </svg>
         );
@@ -337,13 +338,13 @@ export const IndicatorVisual: React.FC<IndicatorVisualProps> = ({
         return (
           <svg viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg">
             <line x1={targetX} y1="22" x2={targetX} y2="152" stroke="var(--success)" strokeWidth="1.5" strokeDasharray="4 3" />
-            <text x={Math.min(280, targetX - 24)} y="16" fill="var(--success)" fontFamily="ui-monospace, monospace" fontSize="8.5">
-              Target {chain.lufs.targetLufs} LUFS
+            <text x={Math.min(258, targetX - 30)} y="16" fill="var(--success)" fontFamily="ui-monospace, monospace" fontSize="8.5">
+              Target ~{chain.lufs.targetLufs} LUFS
             </text>
             <g fill="var(--text-secondary)" fontFamily="ui-monospace, monospace" fontSize="9.5">
-              <text x="16" y="48">Momentary</text>
-              <text x="16" y="92">Short-Term</text>
-              <text x="16" y="136">Integrated</text>
+              <text x="16" y="48">~Momentary</text>
+              <text x="16" y="92">~Short-Term</text>
+              <text x="16" y="136">~Integrated</text>
             </g>
             <g fill="rgba(148,163,184,0.14)">
               <rect x="92" y="34" width="238" height="20" rx="5" />
@@ -355,8 +356,10 @@ export const IndicatorVisual: React.FC<IndicatorVisualProps> = ({
               <rect x="92" y="78" width={toBarW(metrics.lufsShortTerm)} height="20" rx="5" fill="#38BDF8" />
               <rect x="92" y="122" width={toBarW(metrics.lufsIntegrated)} height="20" rx="5" fill="#818CF8" />
             </g>
-            <text x="92" y="175" fill="var(--text-muted)" fontFamily="ui-monospace, monospace" fontSize="9.5">
-              {hasSignal ? `TP: ${metrics.truePeakDb} dBTP` : 'Нет сигнала'}
+            <text x="16" y="175" fill="var(--text-muted)" fontFamily="ui-monospace, monospace" fontSize="8.8">
+              {hasSignal
+                ? `Sample Peak: ${metrics.truePeakDb} dBFS (прибл. RMS-оценка)`
+                : 'Нет сигнала (прибл. RMS-оценка)'}
             </text>
           </svg>
         );
