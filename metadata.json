@@ -1,0 +1,6 @@
+{
+  "name": "SonicAura Pro Mastering Studio",
+  "description": "Professional audio mastering suite with real-time Web Audio processing, EQ, compression, limiting, live frequency visualization, batch folder mastering, ID3 tags, and AI cover art.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
